@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="The official OpenISD MCP server for driver search and loudspeaker enclosure calculations.">
+    <title>OpenISD Acoustics MCP</title>
+    <style>
+      :root { color-scheme: light dark; font: 1rem/1.55 system-ui, sans-serif; }
+      body { max-width: 52rem; margin: 3rem auto; padding: 0 1rem; }
+      .openisd-logo { display: block; width: min(100%, 24rem); height: auto; border-radius: .5rem; }
+      h1 { line-height: 1.15; }
+      code { overflow-wrap: anywhere; }
+      li { margin: .45rem 0; }
+      .conversation {
+        --terminal-border: light-dark(#57606a, #8b949e);
+        margin: 1rem 0;
+        border: 1px solid var(--terminal-border);
+        border-radius: .5rem;
+        background: light-dark(#f6f8fa, #161b22);
+        color: light-dark(#1f2328, #f0f6fc);
+        font: .875rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+      }
+      .conversation p { margin: 0; padding: .75rem 1rem; }
+      .conversation .prompt { font-weight: 700; border-bottom: 1px solid var(--terminal-border); }
+      .conversation table {
+        width: calc(100% - 2rem);
+        margin: 0 1rem .75rem;
+        border-collapse: collapse;
+        table-layout: fixed;
+      }
+      .conversation th,
+      .conversation td {
+        padding: .4rem .5rem;
+        border: 1px solid var(--terminal-border);
+        text-align: left;
+        vertical-align: top;
+        overflow-wrap: anywhere;
+      }
+      .conversation thead th:first-child { width: 35%; }
+      .conversation tbody th { font-weight: 400; }
+      .conversation ul { margin: 0; padding: 0 1rem .75rem 2rem; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img class="openisd-logo" src="/openisd-logo.svg" alt="OpenISD" width="1200" height="290">
+      <h1>OpenISD Acoustics MCP</h1>
+      <p>The official MCP server for the <a href="https://github.com/Johnlon/openisd">OpenISD project</a>.</p>
+      <p>Search the OpenISD loudspeaker catalogue and calculate enclosure values with the OpenISD engine.</p>
+      <p>
+        <a href="https://openisd.app/">Launch OpenISD</a> ·
+        <a href="https://github.com/Johnlon/openisd">OpenISD on GitHub</a> ·
+        <a href="https://github.com/Johnlon/OpenISD-MCP">OpenISD MCP on GitHub</a>
+      </p>
+      <h2>Example prompt</h2>
+      <div class="conversation">
+        <p class="prompt"><span aria-hidden="true">❯</span> I want to build a small subwoofer of 8l and ported what would be a good driver and port dimensions to get 45hz</p>
+        <p><span aria-hidden="true">●</span> The following drivers meet your specification.</p>
+        <table aria-label="Subwoofer design">
+          <thead>
+            <tr><th scope="col">Item</th><th scope="col">Choice</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Driver</th><td>Dayton Epique E150HE-44, coils in series (8 Ω)</td></tr>
+            <tr><th scope="row">Box</th><td>8 L net, tuned to 45 Hz</td></tr>
+            <tr><th scope="row">Port</th><td>one round port, 5 cm diameter × 32.6 cm long, flared at both ends</td></tr>
+            <tr><th scope="row">F3</th><td>41 Hz</td></tr>
+            <tr><th scope="row">Hump</th><td>1.5 dB</td></tr>
+            <tr><th scope="row">Cone travel at 30 W</th><td>within the 14.7 mm limit down to 20 Hz</td></tr>
+            <tr><th scope="row">Port air speed at 30 W</th><td>19 m/s, on the high side</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li>Build size: add the port (about 0.65 L) and the driver's own volume on top of the 8 L.</li>
+          <li>Port fit: at 32.6 cm it will probably need a bend.</li>
+        </ul>
+      </div>
+      <h2>Connect an MCP client</h2>
+      <ol>
+        <li>In your client, add a remote MCP server named <strong>OpenISD</strong>.</li>
+        <li>Select <strong>Streamable HTTP</strong> and enter <code>https://mcp.openisd.app/</code> as the server URL. On the preview site, use the URL in your browser’s address bar.</li>
+        <li>Connect and try the example prompt above.</li>
+      </ol>
+      <p>Using the OpenAI Agents SDK? Configure <code>MCPServerStreamableHttp</code> with this URL. <a href="https://openai.github.io/openai-agents-python/mcp/">OpenAI Agents SDK setup guide</a></p>
+      <h2>Available tools</h2>
+      <ul>
+        <li>Parameterized driver search with entered and calculated values identified.</li>
+        <li>Full driver lookup, passive radiator search and custom driver export.</li>
+        <li>Design and simulate sealed, vented, bandpass, ABC and passive-radiator boxes.</li>
+        <li>Check frequency response, excursion, port speed, impedance and power limits.</li>
+        <li>Export a project file and a share link that opens the design in OpenISD.</li>
+      </ul>
+      <p>Ask your client to run <code>design_box</code> or <code>export_project_link</code> to get a link that opens the design in OpenISD. Anyone with the link can open the design.</p>
+    </main>
+  </body>
+</html>

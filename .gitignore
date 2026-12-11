@@ -1,0 +1,5 @@
+node_modules/
+.wrangler/
+public/catalogue.json
+public/catalogue-manifest.json
+public/device-specs/

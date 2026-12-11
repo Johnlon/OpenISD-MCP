@@ -1,0 +1,24 @@
+{
+  "name": "@openisd/acoustics-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenISD driver search and loudspeaker enclosure calculations over MCP.",
+  "scripts": {
+    "build:catalogue": "python3 scripts/build_catalogue.py",
+    "test": "npm run build:catalogue && node --test test/*.test.mjs",
+    "predev": "npm run build:catalogue",
+    "dev": "wrangler dev --config wrangler.public.jsonc",
+    "predeploy": "npm run build:catalogue",
+    "deploy": "wrangler deploy --config wrangler.public.jsonc"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "@openisd/design": "file:../openisd/packages/design",
+    "agents": "0.36.0",
+    "zod": "4.5.4"
+  },
+  "devDependencies": {
+    "wrangler": "4.54.0"
+  }
+}
