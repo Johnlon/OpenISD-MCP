@@ -54,6 +54,7 @@ test("the standalone Worker serves browser help and MCP tools", async () => {
     assert.match(result.tools.find(({ name }) => name === "search_drivers").description,
       /Leave nominalSize_cm unset unless the user specifies/);
     assert.match(result.tools.find(({ name }) => name === "vent_port_length").description, /call optimise_design/);
+    assert.match(result.tools.find(({ name }) => name === "vent_port_length").description, /compare_port_geometry/);
     const hello = await rpc(worker, "initialize", { protocolVersion: "2025-11-25",
       capabilities: {}, clientInfo: { name: "worker-test", version: "1" } });
     assert.match(hello.instructions, /Wait for the answer/);
@@ -214,6 +215,16 @@ test("subwoofer tools clarify, solve gross volume, enforce limits and rank repla
     const comparison = await call("compare_designs", { ...bands, sampleRate_hz: 48_000,
       candidates: [sealed, highpass].map((x) => ({ ...x, volumeBasis: "net" })) });
     assert.ok(comparison.designs[1].f3_hz > comparison.designs[0].f3_hz + 2);
+    const plainFilter = { type: "highpass", alignment: "butterworth", order: 4, frequency_hz: 42 };
+    const withFilter = (filter) => ({ ...highpass, volumeBasis: "net", design: { ...highpass.design, filters: [filter] } });
+    const simplified = await call("compare_designs", { ...bands, sampleRate_hz: 48_000,
+      candidates: [{ ...sealed, volumeBasis: "net" }, withFilter(plainFilter)] });
+    assert.deepEqual(simplified.designs[1].samples, comparison.designs[1].samples);
+    assert.deepEqual(simplified.designs[1].digitalDSP, comparison.designs[1].digitalDSP);
+    await assert.rejects(call("design_envelope", { ...bands, ...withFilter({ ...plainFilter, fc: 45 }) }),
+      /matching fc and frequency_hz/);
+    await assert.rejects(call("design_envelope", { ...bands, ...withFilter({ ...plainFilter, alignment: "sos" }) }),
+      /Supply Q for a custom second-order section/);
     const sharedComparison = await call("compare_designs", { ...bands, sampleRate_hz: 48_000,
       sharedVolume_m3: 0.02, sharedVolumeBasis: "net",
       candidates: [
@@ -287,6 +298,27 @@ test("subwoofer tools clarify, solve gross volume, enforce limits and rank repla
       candidates: [{ ...sealed, volumeBasis: "net" }] });
     assert.equal(impossible.status, "no_verified_candidate");
     assert.ok(impossible.closest[0].targetShortfall_dB > 0);
+  });
+});
+
+test("a batch port geometry check matches individual length calculations and reports fit", async () => {
+  await withWorker(async (worker) => {
+    const call = async (name, input) => (await rpc(worker, "tools/call", { name, arguments: input })).structuredContent;
+    const input = { Vb_m3: 4.5 * 0.3048 ** 3, Fb_hz: 24, maxLength_m: 19 * 0.0254,
+      speedOfSound_m_per_s: 343, airDensity_kg_per_m3: 1.2 };
+    const batch = await call("compare_port_geometry", { ...input, options: [
+      { section: { shape: "round", diameter_m: 6 * 0.0254 } },
+      { section: { shape: "round", diameter_m: 8 * 0.0254 } },
+      { label: "small slot", section: { shape: "slotted", width_m: 0.10, height_m: 0.07 } },
+    ] });
+    assert.deepEqual(batch.options.map((option) => option.fitsLength), [false, false, true]);
+    assert.deepEqual(batch.options.slice(0, 2).map((option) => Number((option.length_m / 0.0254).toFixed(1))), [24.8, 46.0]);
+    const { maxLength_m: _, ...forwardInputs } = input;
+    for (const option of batch.options) {
+      const forward = await call("vent_port_length", { ...forwardInputs, area_m2: option.area_m2, portCount: 1 });
+      assert.equal(option.length_m, forward.length_m);
+      assert.equal(option.firstPortResonance_hz, forward.firstPortResonance_hz);
+    }
   });
 });
 

@@ -10,6 +10,7 @@ The MCP uses the OpenISD design package for the acoustic sweep. Its subwoofer to
 | Check output and limits for one design | Call `design_envelope` with the operating band, protection band and any stated driver, amplifier, DSP or port limits. |
 | Test several port sizes, enclosure options or tunings against constraints | Call `optimise_design` once with the candidates or a search template. Inspect the candidate checks for the reason each design passed or failed. |
 | Compare named designs or filters at shared frequencies | Call `compare_designs` once with all variants and the requested frequencies. |
+| Compare duct sizes at one tuning and check a physical length limit | Call `compare_port_geometry` once with the net volume, tuning and duct options. |
 | Calculate the length or tuning of one duct in isolation | Use `vent_port_length` or `vent_tuning_from_length`. |
 | Infer a missing port figure from an existing cabinet's measured tuning | Call `infer_vented_box` with the measured tuning and known geometry. |
 | Estimate the weights fitted to a passive radiator | Call `infer_radiator_ballast` with measured tuning, net volume, radiator count and catalogue ID or bare mechanical specs. |
@@ -18,11 +19,17 @@ A catalogue lookup to resolve a supplied driver model can precede a design calcu
 
 Pass an existing catalogue ID directly.
 
+For full response curves, use `sweep`. Existing clients can also call its `simulate` alias. For a question about what to measure, explain the measurements first and calculate once the inputs are available.
+
 Treat a preference as an ordering rule. An **Fs ceiling of 45 Hz** is a filter. **High excursion** is a sort unless the caller gives a numerical limit. A sort leaves matching records with unknown excursion conventions in the results. Quote their stored values as unverified and leave their one-way figures unknown. Apply a nominal-size filter only for an explicit nominal-size requirement. Use actual frame and mounting dimensions for cabinet fit.
 
 A complete result distinguishes the operating band from the protection band and per-frequency maximum SPL from output at one fixed gain. Report F3 with all filters active. Flag unknown required limits and unchecked fit. Use the available dimensions to rule out known failures. For example, a straight duct longer than the cabinet's interior fails even when its mouth clearance is unknown. To rerun a finalist or near miss, pass its `replayInput` directly to `design_envelope`.
 
 SPL uses the OpenISD half-space reference at 1 m. The envelope is a small-signal estimate, and coil heating is estimated from RMS current and DC resistance. Separate outputs on one driver assume one identical in-phase amplifier output per coil. Set a sample rate to export supported DSP stages as biquads.
+
+For a Butterworth, Bessel, or Linkwitz–Riley high-pass or low-pass filter, provide its family, order and cutoff frequency. For example, `{"type":"highpass","alignment":"butterworth","order":4,"frequency_hz":45}` describes a 45 Hz fourth-order Butterworth filter. The existing `family` and `fc` fields are equivalent. Supply `Q` for a custom `sos` section. If you provide both spellings, their values must agree.
+
+`compare_port_geometry` reports the physical length and first duct resonance for each option. Give the maximum usable duct length after allowing for clearances. The result checks that length. Use the driver, maximum drive and DSP settings in `optimise_design` to check port speed and acoustic output.
 
 ## How to specify enclosure volume
 

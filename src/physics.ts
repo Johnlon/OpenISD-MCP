@@ -34,6 +34,27 @@ const port = {
   endCorrection: z.number().nonnegative().default(0.732).describe("Total end correction as a multiple of one port's equivalent diameter. Defaults to 0.732."),
 };
 
+export const portSection = z.discriminatedUnion("shape", [
+  z.strictObject({ shape: z.literal("round"), diameter_m: positive }),
+  z.strictObject({ shape: z.literal("slotted"), width_m: positive, height_m: positive }),
+  z.strictObject({ shape: z.literal("area"), area_m2: positive }),
+]).describe("Internal cross section of one port.");
+
+export function portArea(section: z.output<typeof portSection>) {
+  switch (section.shape) {
+    case "round": return Math.PI * (section.diameter_m / 2) ** 2;
+    case "slotted": return section.width_m * section.height_m;
+    case "area": return section.area_m2;
+  }
+}
+
+function portLength(Vb_m3: number, Fb_hz: number, area_m2: number, portCount: number, air: FixedAir, endCorrection: number) {
+  const length_m = engine.vent.lengthForTuning(Vb_m3, Fb_hz, area_m2, portCount, air, endCorrection);
+  const firstPortResonance_hz = engine.vent.firstResonance_hz(length_m, air);
+  if (!Number.isFinite(length_m) || (firstPortResonance_hz !== null && !Number.isFinite(firstPortResonance_hz))) return null;
+  return { length_m, reachable: length_m > 0, endCorrection, firstPortResonance_hz };
+}
+
 export function result(data: Record<string, unknown>) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }], structuredContent: data };
 }
@@ -84,21 +105,45 @@ export function registerPhysicsTools(registerTool: RegisterTool, guided = false)
 
   registerTool("vent_port_length", {
     description: "Calculate physical length per port for one specified tuning. Zero or negative length means the target cannot be reached with a positive-length port."
-      + (guided ? " When checking several ports or whether a port fits cabinet or output limits, call optimise_design for the complete check." : ""),
+      + (guided ? " Use compare_port_geometry for several duct sizes against a length limit. For driver-dependent output and port speed constraints, call optimise_design." : ""),
     inputSchema: z.strictObject({ ...port, Fb_hz: positive.describe("Target tuning frequency in Hz.") }),
     annotations: readOnly,
   }, (input) => {
     const { Vb_m3, Fb_hz, area_m2, portCount, endCorrection } = input;
     const air = designAir(input);
-    const length_m = engine.vent.lengthForTuning(Vb_m3, Fb_hz, area_m2, portCount, air, endCorrection);
-    const firstPortResonance_hz = engine.vent.firstResonance_hz(length_m, air);
-    if (!Number.isFinite(length_m) || (firstPortResonance_hz !== null && !Number.isFinite(firstPortResonance_hz))) return numericError();
-    return result({
-      length_m,
-      reachable: length_m > 0,
-      endCorrection,
-      firstPortResonance_hz,
-    });
+    const calculated = portLength(Vb_m3, Fb_hz, area_m2, portCount, air, endCorrection);
+    return calculated ? result(calculated) : numericError();
+  });
+
+  registerTool("compare_port_geometry", {
+    description: "Compare several duct sizes at one box volume and tuning in a single call. No driver is needed. Returns physical length per duct, resonance and whether it meets the stated length limit. Use optimise_design for port speed, output or broader fit checks.",
+    inputSchema: z.strictObject({
+      Vb_m3: port.Vb_m3,
+      Fb_hz: positive.describe("Target enclosure tuning in Hz."),
+      maxLength_m: positive.optional().describe("Maximum physical length per duct after allowing for clearances."),
+      speedOfSound_m_per_s: port.speedOfSound_m_per_s.optional(),
+      airDensity_kg_per_m3: port.airDensity_kg_per_m3.optional(),
+      options: z.array(z.strictObject({
+        label: z.string().trim().min(1).max(80).optional(),
+        section: portSection,
+        portCount: port.portCount.default(1),
+        endCorrection: port.endCorrection,
+      })).min(1).max(16),
+    }),
+    annotations: readOnly,
+  }, ({ Vb_m3, Fb_hz, maxLength_m, speedOfSound_m_per_s, airDensity_kg_per_m3, options }) => {
+    const reference = defaultAir();
+    const air = new FixedAir({ c: speedOfSound_m_per_s ?? reference.c(), rho: airDensity_kg_per_m3 ?? reference.rho() });
+    const comparisons = [];
+    for (const { label, section, portCount, endCorrection } of options) {
+      const area_m2 = portArea(section);
+      const calculated = portLength(Vb_m3, Fb_hz, area_m2, portCount, air, endCorrection);
+      if (!calculated || !Number.isFinite(area_m2) || area_m2 <= 0) return numericError();
+      const fitsLength = maxLength_m === undefined ? null : calculated.reachable && calculated.length_m <= maxLength_m;
+      comparisons.push({ label, section, area_m2, portCount, ...calculated, fitsLength });
+    }
+    return result({ Vb_m3, Fb_hz, maxLength_m: maxLength_m ?? null, speedOfSound_m_per_s: air.c(),
+      airDensity_kg_per_m3: air.rho(), options: comparisons });
   });
 
   registerTool("vent_tuning_from_length", {

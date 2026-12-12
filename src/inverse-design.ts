@@ -1,7 +1,7 @@
 import { FixedAir } from "@openisd/design/engine";
 import { z } from "zod";
 import { toolError } from "./devices";
-import { defaultAir, engine, result } from "./physics";
+import { defaultAir, engine, portArea, portSection, result } from "./physics";
 import { catalogueRadiatorMechanics } from "./radiator-finder";
 import type { RegisterTool } from "./register-tool";
 
@@ -15,11 +15,7 @@ const airInput = z.strictObject({
 
 const measuredTuning = positive.optional().describe("Measured in-box tuning frequency, in Hz.");
 const netVolume = positive.optional().describe("Net air volume in m³, after component and duct displacement.");
-const section = z.discriminatedUnion("shape", [
-  z.strictObject({ shape: z.literal("round"), diameter_m: positive }),
-  z.strictObject({ shape: z.literal("slotted"), width_m: positive, height_m: positive }),
-  z.strictObject({ shape: z.literal("area"), area_m2: positive }),
-]).optional().describe("Internal cross section of one port.");
+const section = portSection.optional();
 
 const portInput = z.strictObject({
   solveFor: z.enum(["net_volume", "port_area", "effective_length", "end_correction"]),
@@ -70,14 +66,6 @@ function resolveAir(input: z.output<typeof airInput>) {
   const air = input ? new FixedAir({ c: input.speedOfSound_m_per_s, rho: input.density_kg_per_m3 }) : defaultAir();
   return { air, details: { speedOfSound_m_per_s: air.c(), density_kg_per_m3: air.rho(),
     source: input ? "supplied" : "OpenISD reference air" } };
-}
-
-function portArea(crossSection: NonNullable<z.output<typeof section>>) {
-  switch (crossSection.shape) {
-    case "round": return Math.PI * (crossSection.diameter_m / 2) ** 2;
-    case "slotted": return crossSection.width_m * crossSection.height_m;
-    case "area": return crossSection.area_m2;
-  }
 }
 
 const portRequirements = {
