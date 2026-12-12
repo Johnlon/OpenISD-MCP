@@ -14,13 +14,26 @@ The MCP uses the OpenISD design package for the acoustic sweep. Its subwoofer to
 
 A catalogue lookup to resolve a supplied driver model can precede a design calculation. For a volume such as **8 L** with no stated basis, ask whether it means the air left after displacement or the total space inside the cabinet before displacement. Continue when the basis is given. An explicitly requested what-if can use a declared assumption and produce a conditional result.
 
-Pass an existing catalogue ID directly. For a fixed design, use `design.box.volume_m3` and `design.volumeBasis`. In a comparison where every variant uses the same box volume, set `sharedVolume_m3` and `sharedVolumeBasis` once. Explicit candidate values take precedence over those defaults.
+Pass an existing catalogue ID directly.
 
 Treat a preference as an ordering rule. An **Fs ceiling of 45 Hz** is a filter. **High excursion** is a sort unless the caller gives a numerical limit. A sort leaves matching records with unknown excursion conventions in the results. Quote their stored values as unverified and leave their one-way figures unknown. Apply a nominal-size filter only for an explicit nominal-size requirement. Use actual frame and mounting dimensions for cabinet fit.
 
 A complete result distinguishes the operating band from the protection band and per-frequency maximum SPL from output at one fixed gain. Report F3 with all filters active. Flag unknown required limits and unchecked fit. Use the available dimensions to rule out known failures. For example, a straight duct longer than the cabinet's interior fails even when its mouth clearance is unknown. To rerun a finalist or near miss, pass its `replayInput` directly to `design_envelope`.
 
 SPL uses the OpenISD half-space reference at 1 m. The envelope is a small-signal estimate, and coil heating is estimated from RMS current and DC resistance. Separate outputs on one driver assume one identical in-phase amplifier output per coil. Set a sample rate to export supported DSP stages as biquads.
+
+## How to specify enclosure volume
+
+Use `design.box.volume_m3` for the volume and `design.volumeBasis` for its meaning. Keeping both under `design` makes a design self-contained when you pass it between tools or add it to a comparison. The tools also accept `volumeBasis` alongside `design` because earlier versions used that placement and existing requests and replay inputs still need to work.
+
+| Form | Input fragment for 19 L of net air |
+| --- | --- |
+| Preferred for new calls | `{"design":{"box":{"type":"sealed","volume_m3":0.019},"volumeBasis":"net"}}` |
+| Compatible with existing calls | `{"design":{"box":{"type":"sealed","volume_m3":0.019}},"volumeBasis":"net"}` |
+
+The two forms calculate the same design. If you supply both locations, their bases must agree. The tools also accept `design.volume_m3` as an alternative to `design.box.volume_m3`. Two explicit volumes must agree. If a volume is given without a basis, the MCP asks whether it is net or gross.
+
+For `compare_designs`, use `sharedVolume_m3` and `sharedVolumeBasis` when variants share an enclosure, such as two filters for the same sealed box. This gives each variant a default without repeating those values. Supply the volume and basis per candidate when the variants differ. Explicit candidate values override the shared defaults, and a candidate with its own alignment target keeps that target.
 
 ## Run checks locally
 
