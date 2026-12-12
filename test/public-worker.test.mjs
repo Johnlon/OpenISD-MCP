@@ -221,8 +221,12 @@ test("subwoofer tools clarify, solve gross volume, enforce limits and rank repla
       candidates: [{ ...sealed, volumeBasis: "net" }, withFilter(plainFilter)] });
     assert.deepEqual(simplified.designs[1].samples, comparison.designs[1].samples);
     assert.deepEqual(simplified.designs[1].digitalDSP, comparison.designs[1].digitalDSP);
+    const cutoffAlias = await call("compare_designs", { ...bands, sampleRate_hz: 48_000,
+      candidates: [{ ...sealed, volumeBasis: "net" },
+        withFilter({ type: "highpass", family: "butterworth", order: 4, cutoff_hz: 42 })] });
+    assert.deepEqual(cutoffAlias, simplified);
     await assert.rejects(call("design_envelope", { ...bands, ...withFilter({ ...plainFilter, fc: 45 }) }),
-      /matching fc and frequency_hz/);
+      /cutoff fields must agree/);
     await assert.rejects(call("design_envelope", { ...bands, ...withFilter({ ...plainFilter, alignment: "sos" }) }),
       /Supply Q for a custom second-order section/);
     const sharedComparison = await call("compare_designs", { ...bands, sampleRate_hz: 48_000,

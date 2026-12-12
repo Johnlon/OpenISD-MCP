@@ -27,7 +27,7 @@ A complete result distinguishes the operating band from the protection band and 
 
 SPL uses the OpenISD half-space reference at 1 m. The envelope is a small-signal estimate, and coil heating is estimated from RMS current and DC resistance. Separate outputs on one driver assume one identical in-phase amplifier output per coil. Set a sample rate to export supported DSP stages as biquads.
 
-For a Butterworth, Bessel, or Linkwitz–Riley high-pass or low-pass filter, provide its family, order and cutoff frequency. For example, `{"type":"highpass","alignment":"butterworth","order":4,"frequency_hz":45}` describes a 45 Hz fourth-order Butterworth filter. The existing `family` and `fc` fields are equivalent. Supply `Q` for a custom `sos` section. If you provide both spellings, their values must agree.
+For a Butterworth, Bessel, or Linkwitz–Riley high-pass or low-pass filter, provide its family, order and cutoff frequency. For example, `{"type":"highpass","family":"butterworth","order":4,"cutoff_hz":45}` describes a 45 Hz fourth-order Butterworth filter. The tools accept `family` or `alignment`, and `fc`, `cutoff_hz`, or `frequency_hz`. Supply `Q` for a custom `sos` section. If you provide several spellings for the same field, their values must agree.
 
 `compare_port_geometry` reports the physical length and first duct resonance for each option. Give the maximum usable duct length after allowing for clearances. The result checks that length. Use the driver, maximum drive and DSP settings in `optimise_design` to check port speed and acoustic output.
 

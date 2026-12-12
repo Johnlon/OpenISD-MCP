@@ -7,7 +7,8 @@ const pass = {
   family: family.optional().describe("Filter family. Use family or alignment."),
   alignment: family.optional(),
   order,
-  fc: positive.optional().describe("Cutoff frequency in Hz. Use fc or frequency_hz."),
+  fc: positive.optional().describe("Cutoff frequency in Hz. Use fc, cutoff_hz or frequency_hz."),
+  cutoff_hz: positive.optional(),
   frequency_hz: positive.optional(),
   Q: positive.optional().describe("Required for a custom second-order section (sos)."),
 };
@@ -27,15 +28,15 @@ export const filterSchema = z.discriminatedUnion("type", [
   z.strictObject({ ...chain, type: z.literal("highshelf"), ...eq }),
 ]).transform((filter, ctx) => {
   if (filter.type !== "highpass" && filter.type !== "lowpass") return filter;
-  const { family, alignment, fc, frequency_hz, Q, ...settings } = filter;
+  const { family, alignment, fc, cutoff_hz, frequency_hz, Q, ...settings } = filter;
   const selectedFamily = family ?? alignment;
-  const cutoff = fc ?? frequency_hz;
+  const cutoff = fc ?? cutoff_hz ?? frequency_hz;
   if (!selectedFamily || (family && alignment && family !== alignment)) {
     ctx.addIssue({ code: "custom", path: ["family"], message: "Supply one filter family or matching family and alignment." });
     return z.NEVER;
   }
-  if (cutoff === undefined || (fc !== undefined && frequency_hz !== undefined && fc !== frequency_hz)) {
-    ctx.addIssue({ code: "custom", path: ["fc"], message: "Supply one cutoff or matching fc and frequency_hz values." });
+  if (cutoff === undefined || [fc, cutoff_hz, frequency_hz].some((value) => value !== undefined && value !== cutoff)) {
+    ctx.addIssue({ code: "custom", path: ["fc"], message: "Supply a cutoff frequency. All supplied cutoff fields must agree." });
     return z.NEVER;
   }
   if (selectedFamily === "sos" && Q === undefined) {
