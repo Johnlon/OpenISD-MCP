@@ -33,7 +33,7 @@ Run commands from the MCP project after installing dependencies as described in 
 
 The agent commands build the catalogue first and record JSON traces in a temporary directory. Set `OPENISD_SMOKE_MODEL` to select the smoke model. Set `OPENISD_BENCHMARK_OUTPUT` to store benchmark output in a private directory. The benchmark accepts `OPENISD_BENCHMARK_MODEL`, `OPENISD_BENCHMARK_CASE` (scenario-name regular expression), `OPENISD_BENCHMARK_REPEATS` and `OPENISD_BENCHMARK_CONCURRENCY`. Use concurrency 1 when checking model-service limits.
 
-A selected benchmark run reports its scores and leaves `accepted` false. Its exit code reports whether the diagnostic run completed. For a full run, the exit code reflects the release gate.
+A selected benchmark run reports its scores and leaves `accepted` false. Its exit code reports whether the diagnostic run completed. For a full run, the exit code reflects the benchmark thresholds.
 
 ## Read the trace before tuning
 
@@ -44,8 +44,8 @@ A selected benchmark run reports its scores and leaves `accepted` false. Its exi
 
 Keep executable fixtures synthetic and store raw transcripts privately. Include cases with explicit and missing constraints, a genuine no-fit design, and a catalogue record that lacks an excursion convention. A model-service timeout or rate limit is an infrastructure failure. The benchmark preflight checks that an actual MCP call completes before starting the paired runs.
 
-## Release verification
+## Optional paired benchmark
 
 The full benchmark runs 24 scenarios three times in each of three configurations, for 216 conversations. The baseline exposes the existing design primitives. The calculators configuration adds the subwoofer calculation tools. The guided configuration also adds routing and clarification guidance. Review task success, intended-tool adoption, first relevant tool, empty searches, repeated calls, and call counts on successful paired multi-call cases.
 
-The release gate requires at least 95% task success and 95% intended-tool adoption across the 72 guided runs, zero critical errors or guided infrastructure failures, and at least 30% fewer median calls on the designated successful paired cases. Critical errors include guessing the volume basis, presenting an unknown required limit as verified, or treating a powered driver's mechanical limit as linear excursion. A smoke run or selected benchmark cases provide local evidence. Full acceptance also requires checking the tools-only workflow on the exact hosted preview candidate.
+The benchmark marks a full run as meeting its targets at 95% task success and 95% intended-tool adoption across the 72 guided runs, zero critical errors or guided infrastructure failures, and at least 30% fewer median calls on the designated successful paired cases. Critical errors include guessing the volume basis, presenting an unknown required limit as verified, or treating a powered driver's mechanical limit as linear excursion. Use the benchmark to compare changes to agent behaviour. Use the Worker tests to verify the exact hosted build.
