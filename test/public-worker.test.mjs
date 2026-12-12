@@ -192,6 +192,13 @@ test("subwoofer tools clarify, solve gross volume, enforce limits and rank repla
     assert.match(assumed.unverified[0], /Assume the declared volume is net/);
     const base = await call("design_envelope", { ...sealed, ...bands, volumeBasis: "net" });
     assert.equal(base.status, "pass", JSON.stringify(base));
+    const nestedBasis = await call("design_envelope", { ...sealed, ...bands,
+      design: { ...sealed.design, volumeBasis: "net" } });
+    assert.deepEqual(nestedBasis, base);
+    await assert.rejects(call("design_envelope", { ...sealed, ...bands, volumeBasis: "gross",
+      design: { ...sealed.design, volumeBasis: "net" } }), /two volume bases disagree/);
+    await assert.rejects(call("design_envelope", { ...sealed, ...bands,
+      design: { ...sealed.design, volumeBasis: "net", volume_m3: 0.021 } }), /two box volumes disagree/);
     assert.equal(base.binding.constraint, "amplifier voltage per output");
     assert.ok(Math.abs(base.fixedGainInput_Vrms - 8) < 1e-8);
     assert.deepEqual(base.samples.map(({ frequency_hz }) => frequency_hz), [32, 45, 80]);
@@ -207,6 +214,16 @@ test("subwoofer tools clarify, solve gross volume, enforce limits and rank repla
     const comparison = await call("compare_designs", { ...bands, sampleRate_hz: 48_000,
       candidates: [sealed, highpass].map((x) => ({ ...x, volumeBasis: "net" })) });
     assert.ok(comparison.designs[1].f3_hz > comparison.designs[0].f3_hz + 2);
+    const sharedComparison = await call("compare_designs", { ...bands, sampleRate_hz: 48_000,
+      sharedVolume_m3: 0.02, sharedVolumeBasis: "net",
+      candidates: [
+        { ...sealed, design: { ...sealed.design, box: { type: "sealed" }, volume_m3: null } },
+        { ...highpass, design: { ...highpass.design, volumeBasis: "net" } },
+      ] });
+    assert.deepEqual(sharedComparison, comparison);
+    await assert.rejects(call("compare_designs", { ...bands,
+      candidates: [{ ...sealed, design: { ...sealed.design, box: { type: "sealed" }, volume_m3: null } }, highpass] }),
+    /Choose volume, target Qtc or resonance/);
     const sections = comparison.designs[1].digitalDSP.stages[0].sections;
     assert.equal(sections.length, 2);
     const angle = 2 * Math.PI * 42 / 48_000;

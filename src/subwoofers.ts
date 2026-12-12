@@ -1,6 +1,6 @@
 import { OpenISDPassiveRadiatorStandalone, runSweepJob } from "@openisd/design";
 import { z } from "zod";
-import { readRadiator, type Assets } from "./devices";
+import { readRadiator, toolError, type Assets } from "./devices";
 import { engine, result } from "./physics";
 import { buildProject, designInput, enclosure, solvedEnclosure } from "./projects";
 import type { RegisterTool } from "./register-tool";
@@ -30,19 +30,50 @@ const calculation = {
   sampleRate_hz: positive.optional(),
   limits: limitsInput.optional(),
 };
-const candidate = z.strictObject({
-  design: designInput.safeExtend({
-    box: z.discriminatedUnion("type", [enclosure.options[0], enclosure.options[1], enclosure.options[5]]),
-    coilWiring: z.enum(["parallel", "series"]).optional().describe("Wiring between voice coils on each physical driver."),
+const volumeBasisInput = z.enum(["net", "gross"]).optional()
+  .describe("Basis of the stated volume. Use net for air volume or gross for total internal volume before displacement.");
+const simulationDesign = designInput.safeExtend({
+  box: z.discriminatedUnion("type", [enclosure.options[0], enclosure.options[1], enclosure.options[5]]),
+  coilWiring: z.enum(["parallel", "series"]).optional().describe("Wiring between voice coils on each physical driver."),
+});
+const candidateInput = z.strictObject({
+  design: z.strictObject({
+    ...simulationDesign.shape,
+    volumeBasis: volumeBasisInput,
+    volume_m3: positive.nullish().describe("Alternative location for an explicit volume when box.volume_m3 is unset."),
+    box: z.discriminatedUnion("type", [
+      z.strictObject(enclosure.options[0].shape),
+      z.strictObject(enclosure.options[1].shape),
+      z.strictObject({ ...enclosure.options[5].shape, volume_m3: positive.optional() }),
+    ]).describe("Enclosure type and geometry. Put an explicit volume in box.volume_m3."),
   }),
-  volumeBasis: z.enum(["net", "gross"]).optional().describe(
-    "Use the user's stated basis for box.volume_m3. Leave it unset when the user gives only a volume, unless they explicitly ask for a what-if."),
+  volumeBasis: volumeBasisInput.describe("Also accepts the volume basis here for compatibility with existing clients."),
   cabinet: fitInput.optional(),
   assumptions: z.array(z.string().trim().min(1).max(240)).max(8).optional()
     .describe("Caller-authorised what-if assumptions. Results with assumptions are conditional."),
   separateCoilOutputs: z.boolean().optional().describe(
     "One identical, in-phase amplifier output per coil on one driver. Uses the series-equivalent model."),
 });
+
+function normalizeCandidate<Input extends z.output<typeof candidateInput>>(input: Input, ctx: z.RefinementCtx) {
+  const { design: { volumeBasis, volume_m3, box, ...settings }, ...rest } = input;
+  if (volumeBasis && rest.volumeBasis && volumeBasis !== rest.volumeBasis) {
+    ctx.addIssue({ code: "custom", path: ["design", "volumeBasis"], message: "The two volume bases disagree." });
+    return z.NEVER;
+  }
+  if (volume_m3 != null && box.volume_m3 !== undefined && volume_m3 !== box.volume_m3) {
+    ctx.addIssue({ code: "custom", path: ["design", "box", "volume_m3"], message: "The two box volumes disagree." });
+    return z.NEVER;
+  }
+  const design = simulationDesign.safeParse({ ...settings, box: { ...box, volume_m3: box.volume_m3 ?? volume_m3 ?? undefined } });
+  if (!design.success) {
+    for (const issue of design.error.issues) ctx.addIssue({ ...issue, path: ["design", ...issue.path] });
+    return z.NEVER;
+  }
+  return { ...rest, design: design.data, volumeBasis: volumeBasis ?? rest.volumeBasis };
+}
+
+const candidate = candidateInput.transform(normalizeCandidate);
 type Candidate = z.output<typeof candidate>;
 type Calculation = z.output<z.ZodObject<typeof calculation>>;
 type Unit = "mm" | "m/s peak" | "W" | "V RMS" | "A RMS";
@@ -53,6 +84,7 @@ const readOnly = { readOnlyHint: true, openWorldHint: false };
 export const subwooferGuidance = [
   "Before calculating or recommending a design for an unspecified volume basis, ask the user whether the volume is net air volume after displacement or total internal volume before displacement. Wait for the answer. A number such as '8 L' alone is ambiguous. Use an assumed basis only for an explicitly requested what-if and record the assumption.",
   "Use optimise_design in one call when testing multiple driver, box, tuning or port options against constraints. Put the options in candidates or searches. Use design_envelope for one fixed design and compare_designs for named designs at shared frequencies. Use these results for fit, SPL and limits. Reserve individual physics tools for requests for a standalone calculation.",
+  "Use a supplied catalogue ID directly. For a fixed design put the volume in design.box.volume_m3 and its basis in design.volumeBasis. When all variants share a volume, give compare_designs sharedVolume_m3 and sharedVolumeBasis once.",
   "Keep requested sample frequencies inside the protection band. Ask for amplifier output Vrms and Arms when an amplifier-limited result is requested. Treat unverified fit and limits as conditional.",
   "If the optimiser returns no verified candidate, say so. Report the known failures and missing facts from candidate checks. Keep unknown geometry, drive and power limits unknown. Retry when a new fact or a caller-authorised alternative can change the result.",
 ].join(" ");
@@ -367,24 +399,44 @@ export function registerSubwooferTools(register: RegisterTool, assets: Assets, g
   const describe = (description: string) => guidance ? description + " " + subwooferGuidance : description;
   register("design_envelope", {
     description: describe("Find the binding SPL, excursion, port, amplifier and DSP limits of a fixed sealed, vented or passive-radiator subwoofer. To rerun an optimiser result, pass its replayInput directly as tool arguments."),
-    inputSchema: z.strictObject({ ...candidate.shape, ...calculation }),
+    inputSchema: candidateInput.extend(calculation).transform(normalizeCandidate),
     annotations: readOnly,
   }, async (input) => {
-    const item = candidate.parse({ design: input.design, volumeBasis: input.volumeBasis, cabinet: input.cabinet, assumptions: input.assumptions,
-      separateCoilOutputs: input.separateCoilOutputs });
+    const { design, volumeBasis, cabinet, assumptions, separateCoilOutputs } = input;
+    const item = { design, volumeBasis, cabinet, assumptions, separateCoilOutputs };
     return result(clarify([item], input) ?? await calculate(assets, item, input, 480));
   });
 
   register("compare_designs", {
     description: describe("Compare subwoofer designs at the same frequencies and bands. Gives filtered F3 and output, power, excursion and limiting constraint."),
-    inputSchema: z.strictObject({ ...calculation, candidates: z.array(candidate).min(2).max(8) }),
+    inputSchema: z.strictObject({
+      ...calculation,
+      sharedVolume_m3: positive.optional().describe("Default volume for candidates without their own volume or alignment target."),
+      sharedVolumeBasis: volumeBasisInput,
+      candidates: z.array(candidateInput).min(2).max(8),
+    }),
     annotations: readOnly,
   }, async (input) => {
-    const question = clarify(input.candidates, input);
+    const candidates: Candidate[] = [];
+    for (const [index, item] of input.candidates.entries()) {
+      const { design } = item;
+      const { box } = design;
+      const hasTarget = box.type === "sealed" ? box.Qtc !== undefined || box.resonance_hz !== undefined
+        : box.type === "vented" && box.alignment !== undefined;
+      const parsed = candidate.safeParse({
+        ...item, volumeBasis: item.volumeBasis ?? design.volumeBasis ?? (hasTarget ? undefined : input.sharedVolumeBasis),
+        design: { ...design, volume_m3: design.volume_m3 ??
+          (box.volume_m3 === undefined && !hasTarget ? input.sharedVolume_m3 : undefined) },
+      });
+      if (!parsed.success) return toolError(parsed.error.issues.map(({ path, message }) =>
+        `Candidate ${index + 1} ${path.join(".")}: ${message}`));
+      candidates.push(parsed.data);
+    }
+    const question = clarify(candidates, input);
     if (question) return result(question);
     const cache = cachedAssets(assets);
     const designs = [];
-    for (const item of input.candidates) designs.push(await calculate(cache, item, input, 480));
+    for (const item of candidates) designs.push(await calculate(cache, item, input, 480));
     return result({ designs });
   });
 

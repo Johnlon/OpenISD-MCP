@@ -14,6 +14,8 @@ The MCP uses the OpenISD design package for the acoustic sweep. Its subwoofer to
 
 A catalogue lookup to resolve a supplied driver model can precede a design calculation. For a volume such as **8 L** with no stated basis, ask whether it means the air left after displacement or the total space inside the cabinet before displacement. Continue when the basis is given. An explicitly requested what-if can use a declared assumption and produce a conditional result.
 
+Pass an existing catalogue ID directly. For a fixed design, use `design.box.volume_m3` and `design.volumeBasis`. In a comparison where every variant uses the same box volume, set `sharedVolume_m3` and `sharedVolumeBasis` once. Explicit candidate values take precedence over those defaults.
+
 Treat a preference as an ordering rule. An **Fs ceiling of 45 Hz** is a filter. **High excursion** is a sort unless the caller gives a numerical limit. A sort leaves matching records with unknown excursion conventions in the results. Quote their stored values as unverified and leave their one-way figures unknown. Apply a nominal-size filter only for an explicit nominal-size requirement. Use actual frame and mounting dimensions for cabinet fit.
 
 A complete result distinguishes the operating band from the protection band and per-frequency maximum SPL from output at one fixed gain. Report F3 with all filters active. Flag unknown required limits and unchecked fit. Use the available dimensions to rule out known failures. For example, a straight duct longer than the cabinet's interior fails even when its mouth clearance is unknown. To rerun a finalist or near miss, pass its `replayInput` directly to `design_envelope`.
