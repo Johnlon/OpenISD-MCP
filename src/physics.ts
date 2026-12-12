@@ -102,7 +102,7 @@ export function registerPhysicsTools(registerTool: RegisterTool, guided = false)
   });
 
   registerTool("vent_tuning_from_length", {
-    description: "Calculate tuning from the positive physical length per port. Also return the first open-tube port resonance.",
+    description: "Calculate tuning from the positive physical length per port. Also return the first open-tube port resonance. If measured tuning is known and a duct or box figure is missing, use infer_vented_box.",
     inputSchema: z.strictObject({ ...port, length_m: positive.describe("Physical length of each port in metres.") }),
     annotations: readOnly,
   }, (input) => {

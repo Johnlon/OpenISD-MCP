@@ -64,6 +64,11 @@ function radiatorMechanics(specs: FinderSpecs, air: Air) {
   return { ...engine.driver.winisdRadiatorMechanics(solved, air), Sd_m2: solved.Sd_m2 };
 }
 
+export function catalogueRadiatorMechanics(catalogueId: string, air: Air) {
+  const specs = specsById[catalogueId];
+  return specs ? radiatorMechanics(specs, air) : null;
+}
+
 function evaluateRadiator(row: CatalogueRadiator, input: Criteria, driverVd_m3: number, air: Air) {
   const specs = specsById[row.uuid];
   const { value: oneWayExcursion_m, problem } = radiatorExcursion(specs);

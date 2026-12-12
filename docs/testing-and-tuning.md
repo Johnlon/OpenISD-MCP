@@ -11,6 +11,8 @@ The MCP uses the OpenISD design package for the acoustic sweep. Its subwoofer to
 | Test several port sizes, enclosure options or tunings against constraints | Call `optimise_design` once with the candidates or a search template. Inspect the candidate checks for the reason each design passed or failed. |
 | Compare named designs or filters at shared frequencies | Call `compare_designs` once with all variants and the requested frequencies. |
 | Calculate the length or tuning of one duct in isolation | Use `vent_port_length` or `vent_tuning_from_length`. |
+| Infer a missing port figure from an existing cabinet's measured tuning | Call `infer_vented_box` with the measured tuning and known geometry. |
+| Estimate the weights fitted to a passive radiator | Call `infer_radiator_ballast` with measured tuning, net volume, radiator count and catalogue ID or bare mechanical specs. |
 
 A catalogue lookup to resolve a supplied driver model can precede a design calculation. For a volume such as **8 L** with no stated basis, ask whether it means the air left after displacement or the total space inside the cabinet before displacement. Continue when the basis is given. An explicitly requested what-if can use a declared assumption and produce a conditional result.
 
@@ -34,6 +36,21 @@ Use `design.box.volume_m3` for the volume and `design.volumeBasis` for its meani
 The two forms calculate the same design. If you supply both locations, their bases must agree. The tools also accept `design.volume_m3` as an alternative to `design.box.volume_m3`. Two explicit volumes must agree. If a volume is given without a basis, the MCP asks whether it is net or gross.
 
 For `compare_designs`, use `sharedVolume_m3` and `sharedVolumeBasis` when variants share an enclosure, such as two filters for the same sealed box. This gives each variant a default without repeating those values. Supply the volume and basis per candidate when the variants differ. Explicit candidate values override the shared defaults, and a candidate with its own alignment target keeps that target.
+
+## Reconstruct an existing enclosure
+
+Use the measured system tuning in `measuredTuning_hz`. Use the net air volume wherever volume is an input. The inverse tools ask for missing measurements when the requested quantity cannot be determined.
+
+| What you want to infer | Other measurements required for `infer_vented_box` |
+| --- | --- |
+| Net volume | Number of identical ducts, inside diameter or slot dimensions, and physical centreline length per duct |
+| Port area | Net volume, number of identical ducts, and physical centreline length per duct |
+| Effective length | Net volume, number of identical ducts, and cross-sectional area per duct |
+| End correction | Net volume, number of identical ducts, cross-sectional area and physical centreline length per duct |
+
+The port-area result includes an equivalent round diameter. Use the area when evaluating a slot. The net-volume and port-area calculations use the OpenISD default end correction of 0.732 unless you supply another value. Effective length includes the end effect, and the inferred correction can expose inconsistent measurements. These estimates use a uniform-duct model.
+
+For passive radiators, supply the number of identical radiators with equal ballast. The result distinguishes the bare moving mass, the inferred moving mass with ballast, the estimated added mass per radiator and the total added mass. A measured tuning above the unweighted system tuning is reported as inconsistent with nonnegative ballast.
 
 ## Run checks locally
 

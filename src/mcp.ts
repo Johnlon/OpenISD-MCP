@@ -3,6 +3,7 @@ import { createMcpHandler } from "agents/mcp/server";
 import { catalogueInfo, driverSearchGuidance, normalizedDriverTravel, searchDrivers, searchInput } from "./catalogue";
 import { readDeviceRecords, registerDeviceTools, toolError, type Assets } from "./devices";
 import { registerEngineeringTools } from "./engineering";
+import { registerInverseDesignTools } from "./inverse-design";
 import { registerPhysicsTools, result } from "./physics";
 import { registerProjectTools } from "./projects";
 import { registerRadiatorFinder } from "./radiator-finder";
@@ -33,6 +34,7 @@ function createServer(assets: Assets, registrar: (server: McpServer) => Register
   registerPhysicsTools(registerTool, guided);
   registerDeviceTools(registerTool, assets);
   registerEngineeringTools(registerTool);
+  registerInverseDesignTools(registerTool);
   registerProjectTools(registerTool, assets);
   registerRadiatorFinder(registerTool, assets);
   if (mode !== "baseline") registerSubwooferTools(registerTool, assets, guided);

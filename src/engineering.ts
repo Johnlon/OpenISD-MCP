@@ -53,7 +53,7 @@ export function registerEngineeringTools(registerTool: RegisterTool) {
   });
 
   registerTool("passive_radiator_tuning", {
-    description: "Compute passive-radiator tuning or the mass to add per radiator for a target tuning. Return the bare-radiator ceiling and mark negative added mass as unreachable.",
+    description: "Compute passive-radiator tuning or the mass to add per radiator for a target tuning. Return the bare-radiator ceiling and mark negative added mass as unreachable. Use infer_radiator_ballast to estimate existing ballast from a measured tuning.",
     inputSchema: z.strictObject({
       Vb_m3: p, Sd_m2: p, Mmd_kg: p, Cms_m_per_N: p, radiatorCount: integer.default(1),
       addedMass_kg: z.number().nonnegative().optional(), targetHz: p.optional(),

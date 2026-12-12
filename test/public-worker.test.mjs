@@ -289,3 +289,80 @@ test("subwoofer tools clarify, solve gross volume, enforce limits and rank repla
     assert.ok(impossible.closest[0].targetShortfall_dB > 0);
   });
 });
+
+test("inverse enclosure tools reconstruct port geometry and radiator ballast", async () => {
+  await withWorker(async (worker) => {
+    const call = async (name, input) => (await rpc(worker, "tools/call", { name, arguments: input })).structuredContent;
+    const air = { speedOfSound_m_per_s: 343, density_kg_per_m3: 1.204 };
+    const volume = 0.026;
+    const physicalLength_m = 0.25;
+    const area = Math.PI * 0.03 ** 2;
+    const endCorrection = 0.66;
+    const portCount = 2;
+    const forward = await call("vent_tuning_from_length", {
+      Vb_m3: volume, length_m: physicalLength_m, area_m2: area, portCount, endCorrection,
+      speedOfSound_m_per_s: air.speedOfSound_m_per_s, airDensity_kg_per_m3: air.density_kg_per_m3,
+    });
+    const shared = { measuredTuning_hz: forward.Fb_hz, air, portCount };
+    const round = { shape: "round", diameter_m: 0.06 };
+    const slot = { shape: "slotted", width_m: 0.08, height_m: area / 0.08 };
+    const unknown = await call("infer_vented_box", {
+      solveFor: "net_volume", measuredTuning_hz: shared.measuredTuning_hz, section: round,
+    });
+    assert.equal(unknown.status, "needs_clarification");
+    assert.deepEqual(unknown.questions.map(({ input }) => input), ["portCount", "physicalLength_m"]);
+
+    const recoveredVolume = await call("infer_vented_box", {
+      ...shared, solveFor: "net_volume", physicalLength_m, section: round, endCorrection,
+    });
+    assert.equal(recoveredVolume.status, "estimated");
+    assert.ok(Math.abs(recoveredVolume.Vb_m3 - volume) < 1e-10);
+    const recoveredArea = await call("infer_vented_box", {
+      ...shared, solveFor: "port_area", Vb_m3: volume, physicalLength_m, endCorrection,
+    });
+    assert.equal(recoveredArea.status, "estimated");
+    assert.ok(Math.abs(recoveredArea.area_m2 - area) < 1e-10);
+    assert.ok(Math.abs(recoveredArea.equivalentDiameter_m - 0.06) < 1e-10);
+    const length = await call("infer_vented_box", {
+      ...shared, solveFor: "effective_length", Vb_m3: volume, section: slot,
+    });
+    assert.ok(Math.abs(length.effectiveLength_m - (physicalLength_m + endCorrection * 0.06)) < 1e-10);
+    const correction = await call("infer_vented_box", {
+      ...shared, solveFor: "end_correction", Vb_m3: volume, section: slot, physicalLength_m,
+    });
+    assert.ok(Math.abs(correction.endCorrection - endCorrection) < 1e-10);
+    const impossible = await call("infer_vented_box", {
+      ...shared, solveFor: "end_correction", Vb_m3: volume, section: slot,
+      physicalLength_m: length.effectiveLength_m + 0.03,
+    });
+    assert.equal(impossible.status, "inconsistent");
+
+    const specs = { Sd_m2: 0.013, Mmd_kg: 0.062, Cms_m_per_N: 0.00042 };
+    const added = 0.023;
+    const radiatorCount = 2;
+    const knownTuning = await call("passive_radiator_tuning", {
+      ...air, ...specs, Vb_m3: volume, radiatorCount, addedMass_kg: added,
+    });
+    const ballastInput = { air, Vb_m3: volume, radiatorCount, radiator: { source: "specs", ...specs },
+      measuredTuning_hz: knownTuning.tuning_hz };
+    const ballast = await call("infer_radiator_ballast", ballastInput);
+    assert.equal(ballast.status, "estimated");
+    assert.ok(Math.abs(ballast.addedMassPerRadiator_kg - added) < 1e-10);
+    assert.ok(Math.abs(ballast.totalAddedMass_kg - added * radiatorCount) < 1e-10);
+    assert.equal(ballast.bareMovingMassPerRadiator_kg, specs.Mmd_kg);
+    assert.ok(Math.abs(ballast.inferredMovingMassPerRadiator_kg - specs.Mmd_kg - added) < 1e-10);
+    const minus = await call("infer_radiator_ballast", {
+      ...ballastInput, measuredTuning_hz: ballast.noBallastTuning_hz + 1,
+    });
+    assert.equal(minus.status, "inconsistent");
+    assert.equal(minus.addedMassPerRadiator_kg, null);
+    assert.ok(minus.massDifferencePerRadiator_kg < 0);
+    const catalogue = await call("infer_radiator_ballast", {
+      radiatorCount: 1, Vb_m3: 0.008, measuredTuning_hz: 28,
+      radiator: { source: "catalogue", catalogueId: "4a17ff72-5792-4a80-812a-7e8edb210333" },
+    });
+    assert.equal(catalogue.status, "estimated", JSON.stringify(catalogue));
+    assert.ok(catalogue.addedMassPerRadiator_kg > 0);
+    assert.equal(catalogue.air.source, "OpenISD reference air");
+  });
+});
