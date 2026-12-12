@@ -32,7 +32,7 @@ const tunedChamber = z.strictObject({
   losses: ventedLosses.optional(),
 }).refine(({ tuning_hz, port }) => Boolean(tuning_hz) !== Boolean(port.length_m), "Choose target tuning or physical port length.");
 
-const enclosure = z.discriminatedUnion("type", [
+export const enclosure = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("sealed"), volume_m3: positive.optional(), Qtc: positive.optional(),
     resonance_hz: positive.optional(), losses: sealedLosses.optional(),
@@ -64,12 +64,12 @@ const enclosure = z.discriminatedUnion("type", [
   }).refine((s) => (s.tuning_hz !== undefined) !== (s.addedMass_kg !== undefined), "Choose target tuning or added mass."),
 ]);
 
-const designInput = z.strictObject({
+export const designInput = z.strictObject({
   name: z.string().trim().min(1).max(120).optional(),
   driver: driverInput,
   box: enclosure,
   driverCount: count.default(1),
-  wiring: z.enum(["parallel", "series"]).optional(),
+  wiring: z.enum(["parallel", "series"]).optional().describe("Wiring between multiple drivers. Does not set individual voice-coil wiring."),
   loading: z.enum(["standard", "isobaric"]).optional(),
   driveVoltage_V: positive.optional(),
   drivePower_W: positive.optional(),
@@ -87,7 +87,7 @@ const designInput = z.strictObject({
   filters: z.array(filterSchema).max(16).optional(),
 }).refine((s) => s.driveVoltage_V === undefined || s.drivePower_W === undefined, "Choose drive voltage or power.");
 
-type Design = z.output<typeof designInput>;
+export type Design = z.output<typeof designInput> & { coilWiring?: "parallel" | "series" };
 type Port = z.output<typeof port>;
 type LossFields = { Ql: { set(v: number): void }; Qa: { set(v: number): void }; Qp?: { set(v: number): void } };
 
@@ -117,6 +117,7 @@ function applyPort(target: Vent, source: Port) {
 function applySettings(project: OpenISDProject, input: Design) {
   if (input.name) project.name.set(input.name);
   if (input.wiring) project.driverWiring.set(input.wiring);
+  if (input.coilWiring && project.coilWiring.canChoose) project.coilWiring.choose(input.coilWiring);
   if (input.loading) project.loading.set(input.loading);
   if (input.circuit) project.circuitModel.set(input.circuit);
   if (input.filters) project.filters.set(input.filters);
@@ -133,7 +134,7 @@ function applySettings(project: OpenISDProject, input: Design) {
   setNumber(input.drivePower_W, project.powerDrive_W);
 }
 
-async function buildProject(assets: Assets, input: Design): Promise<OpenISDProject | string[]> {
+export async function buildProject(assets: Assets, input: Design): Promise<OpenISDProject | string[]> {
   const driver = await readDriver(assets, input.driver);
   if (Array.isArray(driver)) return driver;
   const builder = new ProjectBuilder(driver, engine);
@@ -453,7 +454,7 @@ function solvedField(field: (Readable<number | null> & Partial<Precise>) | null)
   };
 }
 
-function solvedEnclosure(project: OpenISDProject) {
+export function solvedEnclosure(project: OpenISDProject) {
   const box = project.box;
   const type = box.boxType.value;
   const sealed = type === "sealed" ? box.sealed : type === "bandpass4" ? box.bandpass4.chambers.rear : null;

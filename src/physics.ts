@@ -51,7 +51,7 @@ function designAir(input: Port) {
   return new FixedAir({ c: input.speedOfSound_m_per_s, rho: input.airDensity_kg_per_m3 });
 }
 
-export function registerPhysicsTools(registerTool: RegisterTool) {
+export function registerPhysicsTools(registerTool: RegisterTool, guided = false) {
   registerTool("sealed_box_resonance", {
     description: "Calculate sealed-box system resonance Fsc and total Qtc for a stated net box volume.",
     inputSchema: z.strictObject({ ...driver, Vb_m3: positive, losses }),
@@ -83,7 +83,8 @@ export function registerPhysicsTools(registerTool: RegisterTool) {
   });
 
   registerTool("vent_port_length", {
-    description: "Calculate physical length per port for a specified tuning. Zero or negative length means the target cannot be reached with a positive-length port.",
+    description: "Calculate physical length per port for one specified tuning. Zero or negative length means the target cannot be reached with a positive-length port."
+      + (guided ? " When checking several ports or whether a port fits cabinet or output limits, call optimise_design for the complete check." : ""),
     inputSchema: z.strictObject({ ...port, Fb_hz: positive.describe("Target tuning frequency in Hz.") }),
     annotations: readOnly,
   }, (input) => {

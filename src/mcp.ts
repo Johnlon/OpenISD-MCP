@@ -1,26 +1,49 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
-import { catalogueInfo, searchDrivers, searchInput } from "./catalogue";
-import { registerDeviceTools, type Assets } from "./devices";
+import { catalogueInfo, driverSearchGuidance, normalizedDriverTravel, searchDrivers, searchInput } from "./catalogue";
+import { readDeviceRecords, registerDeviceTools, toolError, type Assets } from "./devices";
 import { registerEngineeringTools } from "./engineering";
 import { registerPhysicsTools, result } from "./physics";
 import { registerProjectTools } from "./projects";
 import { registerRadiatorFinder } from "./radiator-finder";
 import { registerTools, type RegisterTool } from "./register-tool";
+import { registerSubwooferTools, subwooferGuidance } from "./subwoofers";
 
-function createServer(assets: Assets, registrar: (server: McpServer) => RegisterTool) {
-  const server = new McpServer({ name: "openisd-acoustics-mcp", version: "0.1.0" });
+function createServer(assets: Assets, registrar: (server: McpServer) => RegisterTool, mode: Env["MCP_SUBWOOFER_BENCHMARK_MODE"]) {
+  const guided = !mode || mode === "guided";
+  const instructions = subwooferGuidance + " " + driverSearchGuidance;
+  const server = new McpServer({ name: "openisd-acoustics-mcp", version: "0.1.0" }, guided ? { instructions } : undefined);
   const registerTool = registrar(server);
   registerTool("search_drivers", {
-    description: "Search the OpenISD driver catalogue. All supplied filters must match. Ranges are inclusive and exclude records missing the requested figure. Use nextOffset to retrieve the next page.",
+    description: "Search the OpenISD driver catalogue and return all stored specs for each match. Supports ranking and hard filters using one-way travel and displacement. Use nextOffset to retrieve the next page."
+      + (guided ? " " + driverSearchGuidance : ""),
     inputSchema: searchInput,
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, (input) => result(searchDrivers(input)));
-  registerPhysicsTools(registerTool);
+  }, async (input) => {
+    const page = searchDrivers(input);
+    const records = await readDeviceRecords(assets, page.drivers.map((row) => row.uuid));
+    const drivers = [];
+    for (const [index, row] of page.drivers.entries()) {
+      const specs = records[index]?.specs.woofer;
+      if (!specs) return toolError([`Driver specifications are unavailable for ${row.name} (${row.uuid}).`]);
+      drivers.push({ ...row, specs, ...normalizedDriverTravel(row) });
+    }
+    return result({ ...page, drivers });
+  });
+  registerPhysicsTools(registerTool, guided);
   registerDeviceTools(registerTool, assets);
   registerEngineeringTools(registerTool);
   registerProjectTools(registerTool, assets);
   registerRadiatorFinder(registerTool, assets);
+  if (mode !== "baseline") registerSubwooferTools(registerTool, assets, guided);
+  if (guided) {
+    server.registerPrompt("design_a_subwoofer", {
+      title: "Design a subwoofer",
+      description: "Guide a sealed, ported or passive-radiator design and check the limiting constraints.",
+    }, () => ({
+      messages: [{ role: "user", content: { type: "text", text: instructions } }],
+    }));
+  }
   return server;
 }
 
@@ -36,6 +59,7 @@ export type WorkerContext = Parameters<ReturnType<typeof createMcpHandler>>[2];
 export interface Env {
   ASSETS: Assets;
   MCP_PREVIEW_HOST?: string;
+  MCP_SUBWOOFER_BENCHMARK_MODE?: "baseline" | "calculators" | "guided";
 }
 
 function wantsHelp(request: Request) {
@@ -57,7 +81,9 @@ export async function handleProtocol<Bindings extends Env>(
   onerror?: (error: unknown) => void,
 ) {
   const allowed = env.MCP_PREVIEW_HOST ? [...hosts, env.MCP_PREVIEW_HOST] : hosts;
-  const handleMcp = createMcpHandler(() => createServer(env.ASSETS, registrar), {
+  const mode = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(request.url).hostname)
+    ? env.MCP_SUBWOOFER_BENCHMARK_MODE : undefined;
+  const handleMcp = createMcpHandler(() => createServer(env.ASSETS, registrar, mode), {
     ...mcpOptions,
     allowedHostnames: allowed,
     allowedOriginHostnames: allowed,

@@ -7,6 +7,10 @@
   "scripts": {
     "build:catalogue": "python3 scripts/build_catalogue.py",
     "test": "npm run build:catalogue && node --test test/*.test.mjs",
+    "pretest:agent:smoke": "npm run build:catalogue",
+    "test:agent:smoke": "node scripts/smoke-subwoofer-agent.mjs",
+    "pretest:agent:benchmark": "npm run build:catalogue",
+    "test:agent:benchmark": "node scripts/benchmark-subwoofer-agents.mjs",
     "predev": "npm run build:catalogue",
     "dev": "wrangler dev --config wrangler.public.jsonc",
     "predeploy": "npm run build:catalogue",

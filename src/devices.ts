@@ -1,10 +1,11 @@
 import type { RegisterTool } from "./register-tool";
 import {
   OpenISDDriver, OpenISDPassiveRadiatorStandalone, VoiceCoilWiring, dqProblemSeverity, driverFigureErrors,
+  excursionTypeForDisplay,
   type NumericDriverSpecFieldName, type Readable,
 } from "@openisd/design";
 import { z } from "zod";
-import { catalogueEntry, passiveRadiators } from "./catalogue";
+import { catalogueEntry, oneWay, oneWayTravel, passiveRadiatorFinderSpecs, passiveRadiators } from "./catalogue";
 import { defaultAir, engine, result } from "./physics";
 
 export interface Assets {
@@ -23,11 +24,32 @@ export function toolError(messages: string[]) {
   return { isError: true, content: [{ type: "text" as const, text: messages.join("\n") }] };
 }
 
-async function deviceRecord(assets: Assets, deviceId: string): Promise<unknown> {
-  const response = await assets.fetch(new Request(`https://mcp.openisd.app/device-specs/${deviceId.slice(0, 2)}.json`));
-  if (!response.ok) return undefined;
-  const records: Record<string, unknown> = await response.json();
-  return records[deviceId];
+interface CatalogueDeviceRecord {
+  specs: { woofer?: Record<string, unknown>; "passive-radiator"?: Record<string, unknown> };
+}
+
+type DeviceShard = Record<string, CatalogueDeviceRecord | undefined>;
+
+async function deviceShard(assets: Assets, prefix: string): Promise<DeviceShard> {
+  const response = await assets.fetch(new Request(`https://mcp.openisd.app/device-specs/${prefix}.json`));
+  return response.ok ? await response.json() : {};
+}
+
+async function deviceRecord(assets: Assets, deviceId: string) {
+  return (await deviceShard(assets, deviceId.slice(0, 2)))[deviceId];
+}
+
+export async function readDeviceRecords(assets: Assets, deviceIds: readonly string[]) {
+  const shards = new Map<string, Promise<DeviceShard>>();
+  return Promise.all(deviceIds.map(async (deviceId) => {
+    const prefix = deviceId.slice(0, 2);
+    let shard = shards.get(prefix);
+    if (!shard) {
+      shard = deviceShard(assets, prefix);
+      shards.set(prefix, shard);
+    }
+    return (await shard)[deviceId];
+  }));
 }
 
 export async function readDriver(assets: Assets, input: z.output<typeof driverInput>) {
@@ -209,22 +231,66 @@ export function registerDeviceTools(registerTool: RegisterTool, assets: Assets) 
   });
 
   registerTool("search_passive_radiators", {
-    description: "Find catalogue passive radiators by name, maximum free-air resonance and minimum piston area.",
+    description: "Find catalogue passive radiators by name, maximum free-air resonance and minimum piston area. Returns complete specs. When Xmax is missing, an entered Xlim supplies the project Xmax, as in OpenISD.",
     inputSchema: z.strictObject({
       query: z.string().trim().min(1).max(100).optional(),
       maxFs_hz: z.number().positive().optional(),
       minSd_m2: z.number().positive().optional(),
+      minOneWayXmax_m: z.number().positive().optional(),
+      minOneWayVd_m3: z.number().positive().optional(),
       limit: z.number().int().min(1).max(25).default(10),
       offset: z.number().int().nonnegative().default(0),
     }),
     annotations: readOnly,
-  }, ({ query, maxFs_hz, minSd_m2, limit, offset }) => {
+  }, async ({ query, maxFs_hz, minSd_m2, minOneWayXmax_m, minOneWayVd_m3, limit, offset }) => {
     const terms = query?.toLowerCase().split(/\s+/) ?? [];
-    const matches = passiveRadiators.filter((row) =>
+    const index = passiveRadiatorFinderSpecs as Record<string, Record<string, { state: string; value?: unknown } | null>>;
+    const normalised = (row: (typeof passiveRadiators)[number]) => {
+      const spec = index[row.uuid];
+      const xmax = spec?.Xmax_m?.value;
+      const fallback = typeof xmax !== "number" && typeof spec?.Xlim_m?.value === "number";
+      const value = fallback ? spec.Xlim_m!.value : xmax;
+      const convention = fallback ? spec.Xlim_convention : spec?.Xmax_convention;
+      return oneWayTravel(oneWay(typeof value === "number" ? value : null,
+        typeof convention?.value === "string" ? convention.value : fallback && convention?.state !== "L" ? "one-way" : null),
+      row.Sd_m2);
+    };
+    const matches = passiveRadiators.filter((row) => {
+      const travel = normalised(row);
+      return (
       terms.every((term) => row.name.toLowerCase().includes(term)) &&
       (maxFs_hz === undefined || (row.Fs_hz !== null && row.Fs_hz <= maxFs_hz)) &&
-      (minSd_m2 === undefined || (row.Sd_m2 !== null && row.Sd_m2 >= minSd_m2)));
-    return result({ total: matches.length, devices: matches.slice(offset, offset + limit),
+      (minSd_m2 === undefined || (row.Sd_m2 !== null && row.Sd_m2 >= minSd_m2)) &&
+      (minOneWayXmax_m === undefined || (travel.oneWayXmax_m ?? -Infinity) >= minOneWayXmax_m) &&
+      (minOneWayVd_m3 === undefined || (travel.oneWayVd_m3 ?? -Infinity) >= minOneWayVd_m3));
+    });
+    const page = matches.slice(offset, offset + limit);
+    const records = await readDeviceRecords(assets, page.map((row) => row.uuid));
+    const devices = [];
+    for (const [index, row] of page.entries()) {
+      const record = records[index];
+      const storedSpecs = record?.specs["passive-radiator"];
+      if (!storedSpecs) return toolError([`Radiator specifications are unavailable for ${row.name} (${row.uuid}).`]);
+      const radiator = OpenISDPassiveRadiatorStandalone.fromConformingRecord(record);
+      if (Array.isArray(radiator)) return toolError(radiator);
+
+      const { spec } = radiator;
+      const useXlim = spec.Xmax_m.value === null && spec.pickedXmax_m !== null;
+      if (useXlim) spec.adoptDatasheetFigures();
+      const convention = spec.excursionConvention("Xmax");
+      const xmax = spec.Xmax_m.value;
+      const type = excursionTypeForDisplay("Xmax", convention, xmax !== null, "one-way", spec.Xmax_m.calculated);
+      const specs = useXlim ? {
+        ...storedSpecs,
+        Xmax_m: { state: "C", value: xmax, precision: spec.Xmax_m.precision ?? undefined },
+        Xmax_convention: convention?.state === "N" || convention === undefined
+          ? { state: "C", value: "one-way" }
+          : convention,
+      } : storedSpecs;
+      devices.push({ ...row, specs, ...normalised(row), Xmax_m: xmax, Xmax_convention: type.value || null,
+        ...(useXlim ? { Xmax_source: "Xlim" } : {}) });
+    }
+    return result({ total: matches.length, devices,
       nextOffset: offset + limit < matches.length ? offset + limit : null });
   });
 

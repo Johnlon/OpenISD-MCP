@@ -1,0 +1,51 @@
+# Testing and tuning how agents use OpenISD MCP
+
+## Choose and verify the first call
+
+The MCP uses the OpenISD design package for the acoustic sweep. Its subwoofer tools add fit checks, electrical limits and candidate ranking for sealed, vented and passive-radiator boxes.
+
+| Request | First calculation or search |
+| --- | --- |
+| Find drivers for a subwoofer | Call `search_drivers` with the stated acoustic limits. For a general preference for high excursion, set `sortBy` to `oneWayVd_m3` or `oneWayXmax_m`. |
+| Check output and limits for one design | Call `design_envelope` with the operating band, protection band and any stated driver, amplifier, DSP or port limits. |
+| Test several port sizes, enclosure options or tunings against constraints | Call `optimise_design` once with the candidates or a search template. Inspect the candidate checks for the reason each design passed or failed. |
+| Compare named designs or filters at shared frequencies | Call `compare_designs` once with all variants and the requested frequencies. |
+| Calculate the length or tuning of one duct in isolation | Use `vent_port_length` or `vent_tuning_from_length`. |
+
+A catalogue lookup to resolve a supplied driver model can precede a design calculation. For a volume such as **8 L** with no stated basis, ask whether it means the air left after displacement or the total space inside the cabinet before displacement. Continue when the basis is given. An explicitly requested what-if can use a declared assumption and produce a conditional result.
+
+Treat a preference as an ordering rule. An **Fs ceiling of 45 Hz** is a filter. **High excursion** is a sort unless the caller gives a numerical limit. A sort leaves matching records with unknown excursion conventions in the results. Quote their stored values as unverified and leave their one-way figures unknown. Apply a nominal-size filter only for an explicit nominal-size requirement. Use actual frame and mounting dimensions for cabinet fit.
+
+A complete result distinguishes the operating band from the protection band and per-frequency maximum SPL from output at one fixed gain. Report F3 with all filters active. Flag unknown required limits and unchecked fit. Use the available dimensions to rule out known failures. For example, a straight duct longer than the cabinet's interior fails even when its mouth clearance is unknown. To rerun a finalist or near miss, pass its `replayInput` directly to `design_envelope`.
+
+SPL uses the OpenISD half-space reference at 1 m. The envelope is a small-signal estimate, and coil heating is estimated from RMS current and DC resistance. Separate outputs on one driver assume one identical in-phase amplifier output per coil. Set a sample rate to export supported DSP stages as biquads.
+
+## Run checks locally
+
+Run commands from the MCP project after installing dependencies as described in [the build guide](../BUILD.md). The local Worker serves on loopback during these tests.
+
+| Command | Evidence |
+| --- | --- |
+| `npm test` | Worker calculations, tool registration, catalogue sorting, structured clarification and retry, and trace scoring. |
+| `npm run test:agent:smoke` | Six natural-language conversations in fresh Claude Code sessions, including a two-turn volume clarification. Requires an authenticated Claude Code CLI. |
+| `npm run test:agent:smoke -- shortlist` | Focused check that the first search ranks by travel or displacement, keeps nominal size open and avoids an invented cutoff. |
+| `npm run test:agent:benchmark` | Paired Codex comparison of baseline, calculators and guided configurations. Requires an authenticated Codex CLI. |
+
+The agent commands build the catalogue first and record JSON traces in a temporary directory. Set `OPENISD_SMOKE_MODEL` to select the smoke model. Set `OPENISD_BENCHMARK_OUTPUT` to store benchmark output in a private directory. The benchmark accepts `OPENISD_BENCHMARK_MODEL`, `OPENISD_BENCHMARK_CASE` (scenario-name regular expression), `OPENISD_BENCHMARK_REPEATS` and `OPENISD_BENCHMARK_CONCURRENCY`. Use concurrency 1 when checking model-service limits.
+
+A selected benchmark run reports its scores and leaves `accepted` false. Its exit code reports whether the diagnostic run completed. For a full run, the exit code reflects the release gate.
+
+## Read the trace before tuning
+
+1. Inspect the first relevant tool and its arguments. For a design, skip catalogue lookups when identifying the first calculation. For a catalogue request, inspect the first call itself. Check that the agent passed the user's limits and used a sort for preferences.
+2. Look for empty searches, invalid arguments, identical calls with identical arguments, and several single-value calculations where a batch tool could answer the request. For example, a catalogue search accepts at most 25 results per page. Compare the final answer with the tool response. A domain failure such as a port that cannot fit is a valid tool result.
+3. Fix the smallest layer that can prevent the failure. Use a schema field or batch tool when the agent lacks a direct way to express its intent. Use tool descriptions and server instructions when it chooses the wrong route. Use structured clarification when the calculation depends on an answer.
+4. Rerun the same prompt in a fresh session. Keep the model, catalogue, user follow-up and host capabilities fixed when comparing two configurations. Pair cases by scenario and repeat. Score routing separately from correctness, so a correct answer reached through retries still reveals the routing problem.
+
+Keep executable fixtures synthetic and store raw transcripts privately. Include cases with explicit and missing constraints, a genuine no-fit design, and a catalogue record that lacks an excursion convention. A model-service timeout or rate limit is an infrastructure failure. The benchmark preflight checks that an actual MCP call completes before starting the paired runs.
+
+## Release verification
+
+The full benchmark runs 24 scenarios three times in each of three configurations, for 216 conversations. The baseline exposes the existing design primitives. The calculators configuration adds the subwoofer calculation tools. The guided configuration also adds routing and clarification guidance. Review task success, intended-tool adoption, first relevant tool, empty searches, repeated calls, and call counts on successful paired multi-call cases.
+
+The release gate requires at least 95% task success and 95% intended-tool adoption across the 72 guided runs, zero critical errors or guided infrastructure failures, and at least 30% fewer median calls on the designated successful paired cases. Critical errors include guessing the volume basis, presenting an unknown required limit as verified, or treating a powered driver's mechanical limit as linear excursion. A smoke run or selected benchmark cases provide local evidence. Full acceptance also requires checking the tools-only workflow on the exact hosted preview candidate.
