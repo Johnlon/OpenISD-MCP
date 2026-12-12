@@ -42,14 +42,18 @@ const scenarios = [
   },
 ];
 
-const selected = scenarios.filter(({ name }) => !process.argv.slice(2).length || process.argv.slice(2).includes(name));
+const options = process.argv.slice(2);
+const quick = options.includes("--quick");
+// Leave time for npm's catalogue build and local Worker cleanup.
+const quickBudget_ms = 7_500;
+const selected = scenarios.filter(({ name }) => quick ? name === "shortlist" : !options.length || options.includes(name));
 if (!selected.length) throw new Error("Select a known smoke scenario.");
 const cwd = await mkdtemp(join(tmpdir(), "openisd-agent-smoke-"));
 const worker = await unstable_dev("src/public-worker.ts", {
   config: "wrangler.public.jsonc", ip: "127.0.0.1", port: 0, logLevel: "error",
   experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
 });
-const model = process.env.OPENISD_SMOKE_MODEL ?? "sonnet";
+const model = process.env.OPENISD_SMOKE_MODEL ?? (quick ? "haiku" : "sonnet");
 const config = JSON.stringify({ mcpServers: { openisd: { type: "http", url: `http://127.0.0.1:${worker.port}/` } } });
 console.log(JSON.stringify({ traceDirectory: cwd, client: "Claude Code", model }));
 
@@ -65,7 +69,9 @@ async function run(scenario) {
   const calls = [];
   const results = [];
   const toolResults = new Map();
-  const started = Date.now();
+  let observedFirstResult = false;
+  let timedOut = false;
+  const started = performance.now();
   child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
   function sendPrompt() {
     child.stdin.write(JSON.stringify({ type: "user", message: { role: "user",
@@ -82,7 +88,12 @@ async function run(scenario) {
     }
     if (event.type === "user") {
       for (const item of event.message?.content ?? []) {
-        if (item.type === "tool_result") toolResults.set(item.tool_use_id, { isError: item.is_error, content: item.content });
+        if (item.type !== "tool_result") continue;
+        toolResults.set(item.tool_use_id, { isError: item.is_error, content: item.content });
+        if (quick && item.tool_use_id === calls[0]?.id && !timedOut) {
+          observedFirstResult = true;
+          child.kill("SIGKILL");
+        }
       }
     }
     if (event.type === "result") {
@@ -93,7 +104,11 @@ async function run(scenario) {
     }
   });
   sendPrompt();
-  const timer = setTimeout(() => child.kill("SIGTERM"), 105_000);
+  const available_ms = quick ? Math.max(0, quickBudget_ms - process.uptime() * 1_000) : 105_000;
+  const timer = setTimeout(() => {
+    if (!observedFirstResult) timedOut = true;
+    child.kill(quick ? "SIGKILL" : "SIGTERM");
+  }, available_ms);
   const [code, signal] = await new Promise((resolve, reject) => {
     child.once("close", (...args) => resolve(args));
     child.once("error", reject);
@@ -120,15 +135,21 @@ async function run(scenario) {
     ? traceCalls.filter(({ tool }) => tool === "search_drivers") : [];
   const rankedFirst = scenario.name !== "shortlist" || (shortlistSearches.length === 1 &&
     rankedOnFirstSearch(shortlistSearches));
-  const summary = { name: scenario.name, code, signal, elapsed_ms: Date.now() - started,
+  const searchArgs = shortlistSearches[0]?.arguments;
+  const shortlistMatched = !quick || (searchArgs?.manufacturer?.toLowerCase() === "dayton audio" &&
+    searchArgs.Fs_hz?.max === 45 && searchArgs.Vas_m3?.max === 0.009 && trace.emptySearches === 0);
+  const finished = quick ? observedFirstResult : code === 0 && results.length === scenario.prompts.length &&
+    !results.some(({ failed }) => failed);
+  const passed = finished && !timedOut && trace.firstRelevantSucceeded && !trace.failedCalls &&
+    !prematureVolume && askedVolume && !arbitrarySize && rankedFirst && shortlistMatched;
+  const summary = { name: scenario.name, outcome: timedOut ? "timeout" : passed ? "pass" : "fail",
+    code, signal, elapsed_ms: Math.round(performance.now() - started),
+    ...(quick ? { check: "first live tool result", processElapsed_ms: Math.round(process.uptime() * 1_000) } : {}),
     model: init?.model, servers: init?.mcp_servers, toolCalls: calls,
     ...trace, prematureVolume, askedVolume, arbitrarySize, rankedFirst, results, error: stderr.slice(0, 320) };
   await writeFile(join(cwd, scenario.name + ".summary.json"), JSON.stringify(summary, null, 2) + "\n");
   console.log(JSON.stringify({ ...summary, results: results.map(({ text, ...rest }) => ({ ...rest, text: text?.slice(0, 350) })) }));
-  if (code !== 0 || results.length !== scenario.prompts.length || results.some(({ failed }) => failed)
-    || !trace.firstRelevantSucceeded || trace.failedCalls || prematureVolume || !askedVolume || arbitrarySize || !rankedFirst) {
-    process.exitCode = 1;
-  }
+  if (!passed) process.exitCode = 1;
 }
 
 try {

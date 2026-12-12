@@ -29,9 +29,12 @@ Run commands from the MCP project after installing dependencies as described in 
 | `npm test` | Worker calculations, tool registration, catalogue sorting, structured clarification and retry, and trace scoring. |
 | `npm run test:agent:smoke` | Six natural-language conversations in fresh Claude Code sessions, including a two-turn volume clarification. Requires an authenticated Claude Code CLI. |
 | `npm run test:agent:smoke -- shortlist` | Focused check that the first search ranks by travel or displacement, keeps nominal size open and avoids an invented cutoff. |
-| `npm run test:agent:benchmark` | Paired Codex comparison of baseline, calculators and guided configurations. Requires an authenticated Codex CLI. |
+| `npm run test:agent:benchmark` | About 10 seconds. Runs one live catalogue prompt with Claude Haiku and checks its first MCP result. Requires an authenticated Claude Code CLI. |
+| `npm run test:agent:benchmark:full` | Optional paired Codex comparison of baseline, calculators and guided configurations. Requires an authenticated Codex CLI. |
 
-The agent commands build the catalogue first and record JSON traces in a temporary directory. Set `OPENISD_SMOKE_MODEL` to select the smoke model. Set `OPENISD_BENCHMARK_OUTPUT` to store benchmark output in a private directory. The benchmark accepts `OPENISD_BENCHMARK_MODEL`, `OPENISD_BENCHMARK_CASE` (scenario-name regular expression), `OPENISD_BENCHMARK_REPEATS` and `OPENISD_BENCHMARK_CONCURRENCY`. Use concurrency 1 when checking model-service limits.
+The agent commands build the catalogue first and record JSON traces in a temporary directory. The quick benchmark stops as soon as it sees the first tool result. It checks the route, the stated acoustic filters, the sort order and the absence of invented size or excursion cutoffs. A slow model produces a timeout with a nonzero exit status. Use the smoke run to check the final answer or other design routes.
+
+Set `OPENISD_SMOKE_MODEL` to select the Claude model for either quick or smoke runs. Set `OPENISD_BENCHMARK_OUTPUT` to store full benchmark output in a private directory. The full benchmark accepts `OPENISD_BENCHMARK_MODEL`, `OPENISD_BENCHMARK_CASE` (scenario-name regular expression), `OPENISD_BENCHMARK_REPEATS` and `OPENISD_BENCHMARK_CONCURRENCY`. Use concurrency 1 when checking model-service limits.
 
 A selected benchmark run reports its scores and leaves `accepted` false. Its exit code reports whether the diagnostic run completed. For a full run, the exit code reflects the benchmark thresholds.
 
