@@ -123,7 +123,7 @@ export function registerPhysicsTools(registerTool: RegisterTool, guided = false)
     const hints: string[] = [];
     if (!lossless && (applied.declared.Ql.source === "default" || applied.declared.Qa.source === "default")) {
       const bare = engine.sealed.losslessResonance(params);
-      hints.push(`Don't forget the box losses: you gave none, so the defaults Ql ${applied.Ql} and Qa ${applied.Qa} were used. With no losses the same box gives Fsc ${bare.Fsc} Hz and Qtc ${bare.Qtc} (pass lossless: true). Pass your own Ql and Qa for your box.`);
+      hints.push(`Don't forget the box losses: you gave none, so the defaults Ql ${applied.Ql} and Qa ${applied.Qa} were used. With no losses the same box gives Fsc ${bare.Fsc} Hz and Qtc ${bare.Qtc} (pass lossless: true; if your client does not list that option, reconnect it to refresh the tool list). Pass your own Ql and Qa for your box.`);
     }
     if (typeof driven.declared.sourceResistance === "string") {
       hints.push("Don't forget the amplifier's output resistance: it was not applied, because Qes, Qms and Re_ohm were not given. design_envelope applies it (default 0.1 Ω); pass them to get the same Qtc here.");

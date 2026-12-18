@@ -13,7 +13,7 @@ import { registerSubwooferTools, subwooferGuidance } from "./subwoofers";
 function createServer(assets: Assets, registrar: (server: McpServer) => RegisterTool, mode: Env["MCP_SUBWOOFER_BENCHMARK_MODE"]) {
   const guided = !mode || mode === "guided";
   const instructions = subwooferGuidance + " " + driverSearchGuidance;
-  const server = new McpServer({ name: "openisd-acoustics-mcp", version: "0.1.0" }, guided ? { instructions } : undefined);
+  const server = new McpServer({ name: "openisd-acoustics-mcp", version: "0.2.0" }, guided ? { instructions } : undefined);
   const registerTool = registrar(server);
   registerTool("search_drivers", {
     description: "Search the OpenISD driver catalogue and return all stored specs for each match. Supports ranking and hard filters using one-way travel and displacement. Use nextOffset to retrieve the next page."

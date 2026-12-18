@@ -489,3 +489,24 @@ test("sealed results hint when they relied on defaults, and stay quiet when noth
   });
 });
 
+
+test("design_envelope warns when a supplied Xmax has an unknown convention, shows the driver count and explains how to read the result", async () => {
+  await withWorker(async (worker) => {
+    const call = async (name, input) => (await rpc(worker, "tools/call", { name, arguments: input })).structuredContent;
+    const driver = { catalogueId: "f23215ac-6e42-4e60-9787-13cf5163acdb" };
+    const base = { design: { driver, coilWiring: "series", box: { type: "sealed", volume_m3: 0.005 } },
+      operatingBand: { low_hz: 30, high_hz: 200 }, frequencies_hz: [40], volumeBasis: "net" };
+    const supplied = await call("design_envelope", { ...base, limits: { driverXmax_mm: 14.7 } });
+    assert.ok(supplied.hints.some((line) => /driverXmax_mm 14\.7 is used as one-way travel/.test(line)), JSON.stringify(supplied.hints));
+    const absent = await call("design_envelope", base);
+    assert.ok(absent.unverified.includes("Driver linear excursion or its convention is unknown."));
+    assert.equal(supplied.wiring.driverCount, 1);
+    const hello = await rpc(worker, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+    assert.equal(hello.serverInfo.version, "0.2.0");
+    const tools = (await rpc(worker, "tools/list", {})).tools;
+    const text = tools.find((t) => t.name === "design_envelope").description;
+    for (const part of [/do not convert them first/, /geometric mean of operatingBand/, /minSPL_dB is the lowest SPL/, /only matters when driverCount is above 1/]) {
+      assert.match(text, part);
+    }
+  });
+});

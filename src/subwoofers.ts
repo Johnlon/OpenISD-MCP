@@ -162,7 +162,7 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
   if (item.separateCoilOutputs && (coils === null || coils < 2 || design.driverCount !== 1)) {
     return fail("Separate coil outputs require one driver with a known coil count of at least two.");
   }
-  const wiring = { driverWiring: project.driverWiring.value, coilWiring: project.coilWiring.mine,
+  const wiring = { driverCount: design.driverCount, driverWiring: project.driverWiring.value, coilWiring: project.coilWiring.mine,
     outputs: item.separateCoilOutputs ? coils! : 1,
     basis: item.separateCoilOutputs ? "identical in-phase outputs, one per coil" : "single amplifier output" };
 
@@ -248,9 +248,14 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
     add("amplifier voltage per output", "V RMS", limits.amplifierOutput_Vrms, (i) => electrical(sw, i).voltage_Vrms);
     add("amplifier current per output", "A RMS", limits.amplifierOutput_Arms, (i) => electrical(sw, i).current_Arms);
   };
-  if (limits.driverXmax_mm === undefined && (driverLimit.value === null ||
-    (xConvention?.state !== "E" && xConvention?.state !== "C" && !project.driver.specs.Xmax_m.calculated))) {
+  const conventionUnknown = driverLimit.value === null ||
+    (xConvention?.state !== "E" && xConvention?.state !== "C" && !project.driver.specs.Xmax_m.calculated);
+  if (limits.driverXmax_mm === undefined && conventionUnknown) {
     unverified.push("Driver linear excursion or its convention is unknown.");
+  }
+  const hints: string[] = [];
+  if (limits.driverXmax_mm !== undefined && conventionUnknown) {
+    hints.push(`The supplied driverXmax_mm ${limits.driverXmax_mm} is used as one-way travel. The catalogue does not state whether its own Xmax is one-way or peak-to-peak, so confirm the figure before relying on the excursion limit.`);
   }
   if (isPR && radiatorLimit === null && limits.radiatorXmax_mm === undefined) unverified.push("Radiator excursion limit or its convention is unknown.");
   if (isVented && limits.maxPortSpeed_m_per_s === undefined) unverified.push("No peak port speed limit was supplied.");
@@ -336,12 +341,14 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
     if (f3_hz === null) unverified.push("F3 could not be checked against the requested maximum.");
     else if (f3_hz > input.maxF3_hz) errors.push("Achieved F3 exceeds the requested maximum.");
   }
+  if (design.box.type === "sealed" && (design.box.losses?.Ql === undefined || design.box.losses?.Qa === undefined || design.sourceResistance_ohm === undefined)) {
+    hints.push("Don't forget the box losses and the amplifier's output resistance: any you did not give are OpenISD defaults, listed in enclosure.sealed.losses and sourceResistance_ohm. Give your own values in box.losses and sourceResistance_ohm. A box with no losses and an ideal amplifier gives a different Fsc and Qtc; sealed_box_resonance with lossless: true shows that figure (if your client does not list that option, reconnect it to refresh the tool list).");
+  }
   return {
     status: errors.length ? "fail" : unverified.length ? "unverified" : "pass",
     design: item, errors, unverified, enclosure: solvedEnclosure(project, design.box.type === "sealed" ? design.box.losses ?? {} : undefined), fit, wiring,
     sourceResistance_ohm: { value: project.Rs_ohm.value, source: design.sourceResistance_ohm === undefined ? "default" : "given" },
-    ...(design.box.type === "sealed" && (design.box.losses?.Ql === undefined || design.box.losses?.Qa === undefined || design.sourceResistance_ohm === undefined)
-      ? { hints: ["Don't forget the box losses and the amplifier's output resistance: any you did not give are OpenISD defaults, listed in enclosure.sealed.losses and sourceResistance_ohm. Give your own values in box.losses and sourceResistance_ohm. A box with no losses and an ideal amplifier gives a different Fsc and Qtc; sealed_box_resonance with lossless: true shows that figure."] } : {}),
+    ...(hints.length ? { hints } : {}),
     operatingBand, protectionBand, SPLReference: "OpenISD SPL at 1 m",
     fixedGainInput_Vrms: gain, requestedInput_Vrms: requestedGain, minSPL_dB,
     binding: gain === null ? null : { constraint: binding.name, frequency_hz: binding.frequency_hz,
@@ -401,10 +408,11 @@ function* expandSearch({ template, volumes_m3, tunings_hz, roundPortDiameters_m,
   }
 }
 
+const ENVELOPE_NOTES = "How to read it: operatingBand is the range the system must play (for a subwoofer, from its lowest note up to its crossover). coilWiring is the voice-coil wiring you will use; catalogue values stored for another wiring (see the record's VCCon) are converted for you, so do not convert them first. wiring.driverWiring is the wiring between several drivers and only matters when driverCount is above 1. fixedGainInput_Vrms is the drive that keeps every limit satisfied across the protection band, and minSPL_dB is the lowest SPL at 1 m in the operating band at that drive; each sample's pointLimitSPL_dB is the highest SPL that frequency alone could reach before its own limit. f3_hz is the lowest frequency where output is 3 dB below its level at f3Reference_hz, which defaults to the geometric mean of operatingBand, so a different band gives a different F3.";
 export function registerSubwooferTools(register: RegisterTool, assets: Assets, guidance: boolean) {
   const describe = (description: string) => guidance ? description + " " + subwooferGuidance : description;
   register("design_envelope", {
-    description: describe("Find the binding SPL, excursion, port, amplifier and DSP limits of a fixed sealed, vented or passive-radiator subwoofer. To rerun an optimiser result, pass its replayInput directly as tool arguments. " + DEFAULTS_TEXT),
+    description: describe("Find the binding SPL, excursion, port, amplifier and DSP limits of a fixed sealed, vented or passive-radiator subwoofer. To rerun an optimiser result, pass its replayInput directly as tool arguments. " + DEFAULTS_TEXT + " " + ENVELOPE_NOTES),
     inputSchema: candidateInput.extend(calculation).transform(normalizeCandidate),
     annotations: readOnly,
   }, async (input) => {
