@@ -402,3 +402,67 @@ test("inverse enclosure tools reconstruct port geometry and radiator ballast", a
     assert.equal(catalogue.air.source, "OpenISD reference air");
   });
 });
+
+test("design_envelope states the box losses and source resistance it used and whether they are defaults", async () => {
+  await withWorker(async (worker) => {
+    const call = async (name, input) => (await rpc(worker, "tools/call", { name, arguments: input })).structuredContent;
+    const driver = { catalogueId: "e1c11c41-aaed-4b1f-b6d5-cb4eccd6756f" };
+    const bands = { operatingBand: { low_hz: 25, high_hz: 90 }, frequencies_hz: [32], volumeBasis: "net" };
+    const defaults = await call("design_envelope", { design: { driver, box: { type: "sealed", volume_m3: 0.02 } }, ...bands });
+    assert.equal(defaults.enclosure.sealed.losses.Ql.value, 10);
+    assert.equal(defaults.enclosure.sealed.losses.Ql.source, "default");
+    assert.equal(defaults.enclosure.sealed.losses.Qa.value, 100);
+    assert.equal(defaults.enclosure.sealed.losses.Qa.source, "default");
+    assert.equal(defaults.sourceResistance_ohm.value, 0.1);
+    assert.equal(defaults.sourceResistance_ohm.source, "default");
+    const given = await call("design_envelope", { design: { driver, sourceResistance_ohm: 0,
+      box: { type: "sealed", volume_m3: 0.02, losses: { Ql: 30, Qa: 50 } } }, ...bands });
+    assert.equal(given.enclosure.sealed.losses.Ql.value, 30);
+    assert.equal(given.enclosure.sealed.losses.Ql.source, "given");
+    assert.equal(given.enclosure.sealed.losses.Qa.value, 50);
+    assert.equal(given.sourceResistance_ohm.value, 0);
+    assert.equal(given.sourceResistance_ohm.source, "given");
+  });
+});
+
+test("standalone sealed tools default to the same losses as design_envelope and declare what they used", async () => {
+  await withWorker(async (worker) => {
+    const call = async (name, input) => (await rpc(worker, "tools/call", { name, arguments: input })).structuredContent;
+    const driver = { Fs_hz: 40, Vas_m3: 0.00764554857984, Qts: 0.39, Vb_m3: 0.005 };
+    const lossy = await call("sealed_box_resonance", driver);
+    assert.equal(lossy.model, "lossy");
+    assert.deepEqual(lossy.used.losses, { Ql: { value: 10, source: "default" }, Qa: { value: 100, source: "default" } });
+    assert.ok(Math.abs(lossy.Fsc_hz - 66.70009325091603) < 1e-9);
+    const lossless = await call("sealed_box_resonance", { ...driver, lossless: true });
+    assert.equal(lossless.model, "lossless");
+    assert.ok(Math.abs(lossless.Fsc_hz - 63.61269956187051) < 1e-9);
+    const given = await call("sealed_box_resonance", { ...driver, losses: { Ql: 30 } });
+    assert.deepEqual(given.used.losses, { Ql: { value: 30, source: "given" }, Qa: { value: 100, source: "default" } });
+    const volume = await call("sealed_volume_for_qtc", { Fs_hz: 40, Vas_m3: 0.00764554857984, Qts: 0.39, targetQtc: 0.7 });
+    assert.equal(volume.model, "lossy");
+    assert.equal(volume.used.losses.Ql.source, "default");
+    const tools = (await rpc(worker, "tools/list", {})).tools;
+    for (const name of ["sealed_box_resonance", "sealed_volume_for_qtc", "design_envelope"]) {
+      assert.match(tools.find((t) => t.name === name).description, /Ql 10, box absorption Qa 100 and source resistance 0\.1/);
+    }
+  });
+});
+
+test("sealed_box_resonance applies the source resistance like design_envelope when the motor figures are supplied", async () => {
+  await withWorker(async (worker) => {
+    const call = async (name, input) => (await rpc(worker, "tools/call", { name, arguments: input })).structuredContent;
+    const driver = { Fs_hz: 40, Vas_m3: 0.00764554857984, Qts: 0.39, Vb_m3: 0.005 };
+    const loaded = await call("sealed_box_resonance", { ...driver, Qes: 0.45, Qms: 2.94, Re_ohm: 6.6 });
+    assert.ok(Math.abs(loaded.used.Qts.value - 0.39538338016860697) < 1e-12);
+    assert.equal(loaded.used.Qts.entered, 0.39);
+    assert.deepEqual(loaded.used.Qts.sourceResistance_ohm, { value: 0.1, source: "default" });
+    assert.ok(Math.abs(loaded.Fsc_hz - 66.65511141942977) < 1e-9);
+    assert.ok(Math.abs(loaded.Qtc - 0.6296153274373986) < 1e-12);
+    const none = await call("sealed_box_resonance", { ...driver, Qes: 0.45, Qms: 2.94, Re_ohm: 6.6, sourceResistance_ohm: 0 });
+    assert.equal(none.used.Qts.sourceResistance_ohm.source, "given");
+    const plain = await call("sealed_box_resonance", driver);
+    assert.match(plain.used.Qts.sourceResistance, /not applied/);
+    await assert.rejects(call("sealed_box_resonance", { ...driver, Qes: 0.45 }), /together/);
+  });
+});
+

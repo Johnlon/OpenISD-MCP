@@ -454,7 +454,12 @@ function solvedField(field: (Readable<number | null> & Partial<Precise>) | null)
   };
 }
 
-export function solvedEnclosure(project: OpenISDProject) {
+/** Where a loss value came from: the caller (given), OpenISD's starting value (default), or a loaded project. */
+function lossSource(given: { Ql?: number; Qa?: number } | undefined, key: "Ql" | "Qa") {
+  return given === undefined ? "project" : given[key] === undefined ? "default" : "given";
+}
+
+export function solvedEnclosure(project: OpenISDProject, given?: { Ql?: number; Qa?: number }) {
   const box = project.box;
   const type = box.boxType.value;
   const sealed = type === "sealed" ? box.sealed : type === "bandpass4" ? box.bandpass4.chambers.rear : null;
@@ -466,6 +471,10 @@ export function solvedEnclosure(project: OpenISDProject) {
     sealed: sealed === null ? null : {
       Fsc_hz: solvedField(sealed.resonance_hz),
       Qtc: solvedField(sealed.q_tc),
+      losses: {
+        Ql: { ...solvedField(sealed.losses.Ql), source: lossSource(given, "Ql") },
+        Qa: { ...solvedField(sealed.losses.Qa), source: lossSource(given, "Qa") },
+      },
     },
     ports: box.ventPortsOf(type).map(({ name, vent, tuning_goal_hz }) => ({
       name,

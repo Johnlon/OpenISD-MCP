@@ -2,6 +2,7 @@ import { OpenISDPassiveRadiatorStandalone, runSweepJob } from "@openisd/design";
 import { z } from "zod";
 import { readRadiator, toolError, type Assets } from "./devices";
 import { engine, result } from "./physics";
+import { DEFAULTS_TEXT } from "./defaults";
 import { buildProject, designInput, enclosure, solvedEnclosure } from "./projects";
 import type { RegisterTool } from "./register-tool";
 import { measureFit, fitInput, resolveVolume } from "./subwoofer-fit";
@@ -337,7 +338,8 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
   }
   return {
     status: errors.length ? "fail" : unverified.length ? "unverified" : "pass",
-    design: item, errors, unverified, enclosure: solvedEnclosure(project), fit, wiring,
+    design: item, errors, unverified, enclosure: solvedEnclosure(project, design.box.type === "sealed" ? design.box.losses ?? {} : undefined), fit, wiring,
+    sourceResistance_ohm: { value: project.Rs_ohm.value, source: design.sourceResistance_ohm === undefined ? "default" : "given" },
     operatingBand, protectionBand, SPLReference: "OpenISD SPL at 1 m",
     fixedGainInput_Vrms: gain, requestedInput_Vrms: requestedGain, minSPL_dB,
     binding: gain === null ? null : { constraint: binding.name, frequency_hz: binding.frequency_hz,
@@ -400,7 +402,7 @@ function* expandSearch({ template, volumes_m3, tunings_hz, roundPortDiameters_m,
 export function registerSubwooferTools(register: RegisterTool, assets: Assets, guidance: boolean) {
   const describe = (description: string) => guidance ? description + " " + subwooferGuidance : description;
   register("design_envelope", {
-    description: describe("Find the binding SPL, excursion, port, amplifier and DSP limits of a fixed sealed, vented or passive-radiator subwoofer. To rerun an optimiser result, pass its replayInput directly as tool arguments."),
+    description: describe("Find the binding SPL, excursion, port, amplifier and DSP limits of a fixed sealed, vented or passive-radiator subwoofer. To rerun an optimiser result, pass its replayInput directly as tool arguments. " + DEFAULTS_TEXT),
     inputSchema: candidateInput.extend(calculation).transform(normalizeCandidate),
     annotations: readOnly,
   }, async (input) => {

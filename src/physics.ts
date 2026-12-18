@@ -1,6 +1,7 @@
 import type { RegisterTool } from "./register-tool";
 import { createEngine, FixedAir } from "@openisd/design/engine";
 import { z } from "zod";
+import { BOX_LOSS_DEFAULTS, DEFAULTS_TEXT, SOURCE_RESISTANCE_DEFAULT_OHM, declared } from "./defaults";
 
 export const engine = createEngine();
 
@@ -21,9 +22,43 @@ const driver = {
 };
 
 const losses = z.strictObject({
-  Ql: positive.describe("Box leakage Q."),
-  Qa: positive.describe("Box absorption Q."),
-}).optional().describe("Supply both loss factors to use the lossy OpenISD model. Omit for the lossless model.");
+  Ql: positive.optional().describe(`Box leakage Q. Default ${BOX_LOSS_DEFAULTS.Ql}.`),
+  Qa: positive.optional().describe(`Box absorption Q. Default ${BOX_LOSS_DEFAULTS.Qa}.`),
+}).optional().describe(`Box losses for the lossy OpenISD model, the same model the project tools use. ${DEFAULTS_TEXT}`);
+const sourceLoading = {
+  Qes: positive.optional().describe("Driver electrical Q. Supply with Qms and Re_ohm to have the source resistance applied to Qts, as design_envelope does."),
+  Qms: positive.optional().describe("Driver mechanical Q. Supply with Qes and Re_ohm."),
+  Re_ohm: positive.optional().describe("Driver DC resistance for the wiring in use. Supply with Qes and Qms."),
+  sourceResistance_ohm: z.number().nonnegative().optional().describe(`Amplifier source resistance. Default ${SOURCE_RESISTANCE_DEFAULT_OHM} Ω. Applied only when Qes, Qms and Re_ohm are all supplied; otherwise Qts is used as given.`),
+};
+
+type SourceLoading = { Qes?: number; Qms?: number; Re_ohm?: number; sourceResistance_ohm?: number };
+
+/** Qts as the box sees it. With Qes, Qms and Re the source resistance is applied, as the project tools do; otherwise
+ *  the supplied Qts is used unchanged. Says which happened. */
+function drivenQts(Qts: number, s: SourceLoading) {
+  const count = [s.Qes, s.Qms, s.Re_ohm].filter((v) => v !== undefined).length;
+  if (count > 0 && count < 3) return "Supply Qes, Qms and Re_ohm together, or none of them.";
+  if (count === 0) {
+    return { Qts, declared: { value: Qts, source: "given", sourceResistance: "not applied: Qts used as given because Qes, Qms and Re_ohm were not supplied" } };
+  }
+  const Rs = s.sourceResistance_ohm ?? SOURCE_RESISTANCE_DEFAULT_OHM;
+  const loaded = engine.driver.sourceLoadedQts(s.Qms!, s.Qes!, s.Re_ohm!, Rs, Qts);
+  return { Qts: loaded, declared: { value: loaded, source: "calculated from Qes, Qms, Re_ohm and source resistance", entered: Qts,
+    sourceResistance_ohm: declared(Rs, s.sourceResistance_ohm) } };
+}
+
+function inputError(text: string) {
+  return { isError: true, content: [{ type: "text" as const, text }] };
+}
+
+const lossless = z.boolean().optional().describe("Set true for the textbook lossless formula (no leakage or absorption). Default false: the lossy OpenISD model with the default or given losses.");
+
+function appliedLosses(losses: { Ql?: number; Qa?: number } | undefined) {
+  const Ql = losses?.Ql ?? BOX_LOSS_DEFAULTS.Ql;
+  const Qa = losses?.Qa ?? BOX_LOSS_DEFAULTS.Qa;
+  return { Ql, Qa, declared: { Ql: declared(Ql, losses?.Ql), Qa: declared(Qa, losses?.Qa) } };
+}
 
 const port = {
   Vb_m3: positive.describe("Net internal box volume in m³."),
@@ -74,33 +109,45 @@ function designAir(input: Port) {
 
 export function registerPhysicsTools(registerTool: RegisterTool, guided = false) {
   registerTool("sealed_box_resonance", {
-    description: "Calculate sealed-box system resonance Fsc and total Qtc for a stated net box volume.",
-    inputSchema: z.strictObject({ ...driver, Vb_m3: positive, losses }),
+    description: "Calculate sealed-box system resonance Fsc and total Qtc for a stated net box volume. Uses the same lossy model and default losses as design_envelope. Qts must already include any series resistance. " + DEFAULTS_TEXT,
+    inputSchema: z.strictObject({ ...driver, ...sourceLoading, Vb_m3: positive, losses, lossless }),
     annotations: readOnly,
-  }, ({ Fs_hz, Vas_m3, Qts, Vb_m3, losses }) => {
-    const params = { Fs: Fs_hz, Vas: Vas_m3, Qts, Vb: Vb_m3, Ql: losses?.Ql ?? Infinity, Qa: losses?.Qa ?? Infinity };
-    const { Fsc, Qtc } = losses ? engine.sealed.resonance(params) : engine.sealed.losslessResonance(params);
+  }, ({ Fs_hz, Vas_m3, Qts: enteredQts, Vb_m3, losses, lossless, ...source }) => {
+    const driven = drivenQts(enteredQts, source);
+    if (typeof driven === "string") return inputError(driven);
+    const Qts = driven.Qts;
+    const applied = appliedLosses(losses);
+    const params = { Fs: Fs_hz, Vas: Vas_m3, Qts, Vb: Vb_m3, Ql: applied.Ql, Qa: applied.Qa };
+    const { Fsc, Qtc } = lossless ? engine.sealed.losslessResonance(params) : engine.sealed.resonance(params);
     if (!Number.isFinite(Fsc) || !Number.isFinite(Qtc) || Fsc <= 0 || Qtc <= 0) return numericError();
-    return result({ Fsc_hz: Fsc, Qtc, model: losses ? "lossy" : "lossless" });
+    return result({
+      Fsc_hz: Fsc, Qtc, model: lossless ? "lossless" : "lossy",
+      used: { Fs_hz, Vas_m3, Qts: driven.declared, Vb_m3, losses: lossless ? "none: lossless formula" : applied.declared },
+    });
   });
 
   registerTool("sealed_volume_for_qtc", {
-    description: "Find net sealed-box volume for a target Qtc. The lossy model returns the smaller volume when two qualify within the OpenISD solver's search range.",
-    inputSchema: z.strictObject({ ...driver, targetQtc: positive, losses }),
+    description: "Find net sealed-box volume for a target Qtc. The lossy model returns the smaller volume when two qualify within the OpenISD solver's search range. " + DEFAULTS_TEXT,
+    inputSchema: z.strictObject({ ...driver, ...sourceLoading, targetQtc: positive, losses, lossless }),
     annotations: readOnly,
-  }, ({ Fs_hz, Vas_m3, Qts, targetQtc, losses }) => {
-    const volume = losses
-      ? engine.sealed.volumeForLossyQtc({ Fs: Fs_hz, Vas: Vas_m3, Qts, ...losses }, targetQtc)
-      : engine.sealed.volumeForQtc(Qts, Vas_m3, targetQtc);
-    const model = losses ? "lossy" : "lossless";
+  }, ({ Fs_hz, Vas_m3, Qts: enteredQts, targetQtc, losses, lossless, ...source }) => {
+    const driven = drivenQts(enteredQts, source);
+    if (typeof driven === "string") return inputError(driven);
+    const Qts = driven.Qts;
+    const applied = appliedLosses(losses);
+    const volume = lossless
+      ? engine.sealed.volumeForQtc(Qts, Vas_m3, targetQtc)
+      : engine.sealed.volumeForLossyQtc({ Fs: Fs_hz, Vas: Vas_m3, Qts, Ql: applied.Ql, Qa: applied.Qa }, targetQtc);
+    const model = lossless ? "lossless" : "lossy";
+    const used = { Fs_hz, Vas_m3, Qts: driven.declared, targetQtc, losses: lossless ? "none: lossless formula" : applied.declared };
     if (volume === null) {
-      const reason = losses
-        ? "The OpenISD solver found no volume in its lossy search range for this target."
-        : "For a finite lossless sealed box, target Qtc must exceed driver Qts.";
-      return result({ Vb_m3: null, found: false, model, reason });
+      const reason = lossless
+        ? "For a finite lossless sealed box, target Qtc must exceed driver Qts."
+        : "The OpenISD solver found no volume in its lossy search range for this target.";
+      return result({ Vb_m3: null, found: false, model, reason, used });
     }
     if (!Number.isFinite(volume) || volume <= 0) return numericError();
-    return result({ Vb_m3: volume, found: true, model });
+    return result({ Vb_m3: volume, found: true, model, used });
   });
 
   registerTool("vent_port_length", {
