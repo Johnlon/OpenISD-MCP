@@ -505,7 +505,7 @@ test("design_envelope warns when a supplied Xmax has an unknown convention, show
     assert.ok(!(supplied.unverified ?? []).some((line) => /excursion/.test(line)), JSON.stringify(supplied.unverified));
     const absent = await call("design_envelope", base);
     assert.ok(!(absent.unverified ?? []).includes("Driver linear excursion or its convention is unknown."), JSON.stringify(absent.unverified));
-    assert.deepEqual(absent.driverExcursion, { oneWayLimit_mm: 14.7, type: "One-way", provenance: "C", note: "Xmax uses the app default." });
+    assert.deepEqual(absent.driverExcursion, { oneWayLimit_m: 0.0147, type: "One-way", provenance: "C", note: "Xmax uses the app default." });
     assert.equal(supplied.wiring.driverCount, 1);
     const hello = await rpc(worker, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } });
     assert.equal(hello.serverInfo.version, "0.2.0");

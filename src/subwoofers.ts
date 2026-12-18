@@ -349,7 +349,7 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
     driverExcursion: (() => {
       const cell = project.driver.specs.Xmax_m;
       const shown = excursionTypeForDisplay("Xmax", xConvention, cell.value !== null, appSettings.defaultExcursionConvention(), cell.calculated);
-      return { oneWayLimit_mm: driverLimit.value === null ? null : driverLimit.value * 1000, type: shown.label, provenance: shown.provenance, note: shown.note };
+      return { oneWayLimit_m: driverLimit.value, type: shown.label, provenance: shown.provenance, note: shown.note };
     })(),
     ...(hints.length ? { hints } : {}),
     operatingBand, protectionBand, SPLReference: "OpenISD SPL at 1 m",
