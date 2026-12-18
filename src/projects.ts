@@ -9,7 +9,6 @@ import { z } from "zod";
 import { driverInput, nativeText, readDriver, readRadiator, toolError, type Assets } from "./devices";
 import { filterSchema } from "./filters";
 import { engine, result } from "./physics";
-import { provenanceOf } from "./defaults";
 import { openInAppLink } from "./share-link";
 
 const positive = z.number().positive();
@@ -473,8 +472,8 @@ export function solvedEnclosure(project: OpenISDProject, given?: { Ql?: number; 
       Fsc_hz: solvedField(sealed.resonance_hz),
       Qtc: solvedField(sealed.q_tc),
       losses: {
-        Ql: { ...solvedField(sealed.losses.Ql), source: lossSource(given, "Ql"), provenance: provenanceOf(lossSource(given, "Ql")) },
-        Qa: { ...solvedField(sealed.losses.Qa), source: lossSource(given, "Qa"), provenance: provenanceOf(lossSource(given, "Qa")) },
+        Ql: { ...solvedField(sealed.losses.Ql), source: lossSource(given, "Ql") },
+        Qa: { ...solvedField(sealed.losses.Qa), source: lossSource(given, "Qa") },
       },
     },
     ports: box.ventPortsOf(type).map(({ name, vent, tuning_goal_hz }) => ({

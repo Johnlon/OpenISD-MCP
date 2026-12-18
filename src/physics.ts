@@ -49,11 +49,11 @@ function drivenQts(Qts: number, s: SourceLoading) {
   const count = [s.Qes, s.Qms, s.Re_ohm].filter((v) => v !== undefined).length;
   if (count > 0 && count < 3) return "Supply Qes, Qms and Re_ohm together, or none of them.";
   if (count === 0) {
-    return { Qts, declared: { value: Qts, source: "given", provenance: "E", sourceResistance: "not applied: Qts used as given because Qes, Qms and Re_ohm were not supplied" } };
+    return { Qts, declared: { value: Qts, source: "given", sourceResistance: "not applied: Qts used as given because Qes, Qms and Re_ohm were not supplied" } };
   }
   const Rs = s.sourceResistance_ohm ?? SOURCE_RESISTANCE_DEFAULT_OHM;
   const loaded = engine.driver.sourceLoadedQts(s.Qms!, s.Qes!, s.Re_ohm!, Rs, Qts);
-  return { Qts: loaded, declared: { value: loaded, source: "calculated from Qes, Qms, Re_ohm and source resistance", provenance: "C", entered: Qts,
+  return { Qts: loaded, declared: { value: loaded, source: "calculated from Qes, Qms, Re_ohm and source resistance", entered: Qts,
     sourceResistance_ohm: declared(Rs, s.sourceResistance_ohm) } };
 }
 

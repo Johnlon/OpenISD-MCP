@@ -345,11 +345,11 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
     status: errors.length ? "fail" : unverified.length ? "unverified" : "pass",
     design: item, errors, unverified, enclosure: solvedEnclosure(project, design.box.type === "sealed" ? design.box.losses ?? {} : undefined), fit, wiring,
     sourceResistance_ohm: declared(project.Rs_ohm.value, design.sourceResistance_ohm),
-    // The design package's own answer for what the screen shows beside Xmax: type, provenance letter and note.
+    // The design package's own answer for what the screen shows beside Xmax: type and note.
     driverExcursion: (() => {
       const cell = project.driver.specs.Xmax_m;
       const shown = excursionTypeForDisplay("Xmax", xConvention, cell.value !== null, appSettings.defaultExcursionConvention(), cell.calculated);
-      return { oneWayLimit_m: driverLimit.value, type: shown.label, provenance: shown.provenance, note: shown.note };
+      return { oneWayLimit_m: driverLimit.value, type: shown.label, note: shown.note };
     })(),
     ...(hints.length ? { hints } : {}),
     operatingBand, protectionBand, SPLReference: "OpenISD SPL at 1 m",
