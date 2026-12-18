@@ -1,6 +1,5 @@
 import type { RegisterTool } from "./register-tool";
 import { createEngine, FixedAir } from "@openisd/design/engine";
-import type { AppSettings } from "@openisd/design/engine";
 import { createAppSettingsRepo, createMemoryStorage, createStorageBackup } from "@openisd/persistence";
 import { z } from "zod";
 import { BOX_LOSS_DEFAULTS, DEFAULTS_TEXT, SOURCE_RESISTANCE_DEFAULT_OHM, declared } from "./defaults";
@@ -8,7 +7,7 @@ import { BOX_LOSS_DEFAULTS, DEFAULTS_TEXT, SOURCE_RESISTANCE_DEFAULT_OHM, declar
 /** The app's own settings code over an empty store: what a user who never changed an option has.
  *  Every default (vented limits, air, the Xmax convention) comes from the app, not from this file. */
 const settingsStore = createMemoryStorage();
-export const appSettings: AppSettings = createAppSettingsRepo(
+export const appSettings = createAppSettingsRepo(
   settingsStore, createStorageBackup(settingsStore, Date.now), () => undefined, () => undefined, () => undefined,
 );
 
