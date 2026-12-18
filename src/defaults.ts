@@ -13,4 +13,4 @@ export function declared(value: number, given: number | undefined, fallback: Dec
   return { value, source: given === undefined ? fallback : "given" };
 }
 
-export const DEFAULTS_TEXT = `Anything left out uses OpenISD's own defaults: box leakage Ql ${BOX_LOSS_DEFAULTS.Ql}, box absorption Qa ${BOX_LOSS_DEFAULTS.Qa} and source resistance ${SOURCE_RESISTANCE_DEFAULT_OHM} Ω. The result states each value it used and whether it was given or a default.`;
+export const DEFAULTS_TEXT = `Anything left out uses OpenISD's own defaults: box leakage Ql ${BOX_LOSS_DEFAULTS.Ql}, box absorption Qa ${BOX_LOSS_DEFAULTS.Qa} and source resistance ${SOURCE_RESISTANCE_DEFAULT_OHM} Ω. These are the values WinISD starts a new box and signal source with, so a project built here matches one started in WinISD. The result states each value it used and whether it was given or a default.`;
