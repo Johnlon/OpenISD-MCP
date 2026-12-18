@@ -255,7 +255,7 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
   }
   const hints: string[] = [];
   if (limits.driverXmax_mm !== undefined && conventionUnknown) {
-    hints.push(`The supplied driverXmax_mm ${limits.driverXmax_mm} is used as one-way travel. The catalogue does not state whether its own Xmax is one-way or peak-to-peak, so confirm the figure before relying on the excursion limit.`);
+    hints.push(`The supplied driverXmax_mm ${limits.driverXmax_mm} is used as one-way travel. OpenISD's own record for this driver does not state whether its Xmax is one-way or peak-to-peak. The OpenISD app shows such a figure as One-way when its default excursion type setting is One-way, and this tool uses the printed number the same way. Confirm the convention with the datasheet before relying on the excursion limit.`);
   }
   if (isPR && radiatorLimit === null && limits.radiatorXmax_mm === undefined) unverified.push("Radiator excursion limit or its convention is unknown.");
   if (isVented && limits.maxPortSpeed_m_per_s === undefined) unverified.push("No peak port speed limit was supplied.");

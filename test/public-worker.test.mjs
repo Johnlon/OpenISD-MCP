@@ -497,7 +497,7 @@ test("design_envelope warns when a supplied Xmax has an unknown convention, show
     const base = { design: { driver, coilWiring: "series", box: { type: "sealed", volume_m3: 0.005 } },
       operatingBand: { low_hz: 30, high_hz: 200 }, frequencies_hz: [40], volumeBasis: "net" };
     const supplied = await call("design_envelope", { ...base, limits: { driverXmax_mm: 14.7 } });
-    assert.ok(supplied.hints.some((line) => /driverXmax_mm 14\.7 is used as one-way travel/.test(line)), JSON.stringify(supplied.hints));
+    assert.ok(supplied.hints.some((line) => /driverXmax_mm 14\.7 is used as one-way travel.*default excursion type setting is One-way/.test(line)), JSON.stringify(supplied.hints));
     const absent = await call("design_envelope", base);
     assert.ok(absent.unverified.includes("Driver linear excursion or its convention is unknown."));
     assert.equal(supplied.wiring.driverCount, 1);
