@@ -481,11 +481,12 @@ test("sealed results hint when they relied on defaults, and stay quiet when noth
     const driverId = { catalogueId: "e1c11c41-aaed-4b1f-b6d5-cb4eccd6756f" };
     const bands = { operatingBand: { low_hz: 25, high_hz: 90 }, frequencies_hz: [32], volumeBasis: "net" };
     const defaults = await call("design_envelope", { design: { driver: driverId, box: { type: "sealed", volume_m3: 0.02 } }, ...bands });
-    assert.equal(defaults.hints.length, 1);
-    assert.match(defaults.hints[0], /^Don't forget the box losses and the amplifier's output resistance/);
+    const forgotten = defaults.hints.filter((line) => /^Don't forget/.test(line));
+    assert.equal(forgotten.length, 1);
+    assert.match(forgotten[0], /^Don't forget the box losses and the amplifier's output resistance/);
     const given = await call("design_envelope", { design: { driver: driverId, sourceResistance_ohm: 0.1,
       box: { type: "sealed", volume_m3: 0.02, losses: { Ql: 30, Qa: 50 } } }, ...bands });
-    assert.equal(given.hints, undefined);
+    assert.ok(!(given.hints ?? []).some((line) => /^Don't forget/.test(line)));
   });
 });
 
@@ -497,9 +498,10 @@ test("design_envelope warns when a supplied Xmax has an unknown convention, show
     const base = { design: { driver, coilWiring: "series", box: { type: "sealed", volume_m3: 0.005 } },
       operatingBand: { low_hz: 30, high_hz: 200 }, frequencies_hz: [40], volumeBasis: "net" };
     const supplied = await call("design_envelope", { ...base, limits: { driverXmax_mm: 14.7 } });
-    assert.ok(supplied.hints.some((line) => /driverXmax_mm 14\.7 is used as one-way travel.*default excursion type setting is One-way/.test(line)), JSON.stringify(supplied.hints));
+    assert.ok(!(supplied.unverified ?? []).some((line) => /excursion/.test(line)), JSON.stringify(supplied.unverified));
     const absent = await call("design_envelope", base);
-    assert.ok(absent.unverified.includes("Driver linear excursion or its convention is unknown."));
+    assert.ok(!(absent.unverified ?? []).includes("Driver linear excursion or its convention is unknown."), JSON.stringify(absent.unverified));
+    assert.ok(absent.hints.some((line) => /reads an unstated Xmax as one-way/.test(line)), JSON.stringify(absent.hints));
     assert.equal(supplied.wiring.driverCount, 1);
     const hello = await rpc(worker, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } });
     assert.equal(hello.serverInfo.version, "0.2.0");

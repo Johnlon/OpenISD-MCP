@@ -248,14 +248,14 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
     add("amplifier voltage per output", "V RMS", limits.amplifierOutput_Vrms, (i) => electrical(sw, i).voltage_Vrms);
     add("amplifier current per output", "A RMS", limits.amplifierOutput_Arms, (i) => electrical(sw, i).current_Arms);
   };
-  const conventionUnknown = driverLimit.value === null ||
-    (xConvention?.state !== "E" && xConvention?.state !== "C" && !project.driver.specs.Xmax_m.calculated);
+  // The engine decides, as it does for the app: driverLimit.problem is set only when the setting says an unstated convention stays unknown.
+  const conventionUnknown = driverLimit.value === null || driverLimit.problem !== undefined;
   if (limits.driverXmax_mm === undefined && conventionUnknown) {
     unverified.push("Driver linear excursion or its convention is unknown.");
   }
   const hints: string[] = [];
-  if (limits.driverXmax_mm !== undefined && conventionUnknown) {
-    hints.push(`The supplied driverXmax_mm ${limits.driverXmax_mm} is used as one-way travel. OpenISD's own record for this driver does not state whether its Xmax is one-way or peak-to-peak. The OpenISD app shows such a figure as One-way when its default excursion type setting is One-way, and this tool uses the printed number the same way. Confirm the convention with the datasheet before relying on the excursion limit.`);
+  if (limits.driverXmax_mm === undefined && !conventionUnknown && (xConvention === undefined || xConvention.state === "N")) {
+    hints.push("The record does not state whether its Xmax is one-way or peak-to-peak. Like the OpenISD app, whose default setting reads an unstated Xmax as one-way, this result uses the printed figure as one-way travel. Confirm the convention with the datasheet before relying on the excursion limit.");
   }
   if (isPR && radiatorLimit === null && limits.radiatorXmax_mm === undefined) unverified.push("Radiator excursion limit or its convention is unknown.");
   if (isVented && limits.maxPortSpeed_m_per_s === undefined) unverified.push("No peak port speed limit was supplied.");
