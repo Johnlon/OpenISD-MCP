@@ -72,7 +72,10 @@ export function catalogueRadiatorMechanics(catalogueId: string, air: Air) {
 function evaluateRadiator(row: CatalogueRadiator, input: Criteria, driverVd_m3: number, air: Air) {
   const specs = specsById[row.uuid];
   const { value: oneWayExcursion_m, problem } = radiatorExcursion(specs);
-  if (input.requireKnownExcursionConvention && problem) return { excluded: "unknownExcursionConvention" } as const;
+  // Strict mode asks whether the record states the convention, whatever default the app settings apply to an unstated one.
+  const usedConvention = specs.Xmax_m?.state !== "E" && specs.Xlim_m?.state === "E" ? specs.Xlim_convention : specs.Xmax_convention;
+  const stated = usedConvention?.state === "E" || usedConvention?.state === "C" || usedConvention?.state === "L";
+  if (input.requireKnownExcursionConvention && (problem || !stated)) return { excluded: "unknownExcursionConvention" } as const;
   const { Sd_m2, Mms_kg, Cms_m_per_N, Rms_kg_per_s } = radiatorMechanics(specs, air);
   const known = engine.pr.isPositiveGeometry;
   if (!known(Sd_m2) || !known(Mms_kg) || !known(Cms_m_per_N)) return { excluded: "missingMechanicalData" } as const;
