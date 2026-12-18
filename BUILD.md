@@ -4,7 +4,7 @@
 
 - **This repository is public and holds source code only.** Everything committed or pushed here is published to the world.
 - **It is sensitive for that reason.** Never add credentials, tokens, private configuration, deployment settings or private notes to it.
-- **It is never deployed from here.** Do not run `wrangler deploy` or `npm run deploy` in this repository. Deployment is done from a separate private repository, which pins one commit of this source.
+- **Nothing is deployed from this repository.** Do not run `wrangler deploy` or `npm run deploy` here.
 
 Place the [OpenISD repository](https://github.com/Johnlon/openisd) in a sibling directory named `openisd`. The MCP builds its catalogue from that checkout and uses its design package for calculations.
 
