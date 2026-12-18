@@ -120,8 +120,16 @@ export function registerPhysicsTools(registerTool: RegisterTool, guided = false)
     const params = { Fs: Fs_hz, Vas: Vas_m3, Qts, Vb: Vb_m3, Ql: applied.Ql, Qa: applied.Qa };
     const { Fsc, Qtc } = lossless ? engine.sealed.losslessResonance(params) : engine.sealed.resonance(params);
     if (!Number.isFinite(Fsc) || !Number.isFinite(Qtc) || Fsc <= 0 || Qtc <= 0) return numericError();
+    const hints: string[] = [];
+    if (!lossless && (applied.declared.Ql.source === "default" || applied.declared.Qa.source === "default")) {
+      const bare = engine.sealed.losslessResonance(params);
+      hints.push(`Don't forget the box losses: you gave none, so the defaults Ql ${applied.Ql} and Qa ${applied.Qa} were used. With no losses the same box gives Fsc ${bare.Fsc} Hz and Qtc ${bare.Qtc} (pass lossless: true). Pass your own Ql and Qa for your box.`);
+    }
+    if (typeof driven.declared.sourceResistance === "string") {
+      hints.push("Don't forget the amplifier's output resistance: it was not applied, because Qes, Qms and Re_ohm were not given. design_envelope applies it (default 0.1 Ω); pass them to get the same Qtc here.");
+    }
     return result({
-      Fsc_hz: Fsc, Qtc, model: lossless ? "lossless" : "lossy",
+      Fsc_hz: Fsc, Qtc, model: lossless ? "lossless" : "lossy", ...(hints.length ? { hints } : {}),
       used: { Fs_hz, Vas_m3, Qts: driven.declared, Vb_m3, losses: lossless ? "none: lossless formula" : applied.declared },
     });
   });

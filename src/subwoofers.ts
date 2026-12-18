@@ -340,6 +340,8 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
     status: errors.length ? "fail" : unverified.length ? "unverified" : "pass",
     design: item, errors, unverified, enclosure: solvedEnclosure(project, design.box.type === "sealed" ? design.box.losses ?? {} : undefined), fit, wiring,
     sourceResistance_ohm: { value: project.Rs_ohm.value, source: design.sourceResistance_ohm === undefined ? "default" : "given" },
+    ...(design.box.type === "sealed" && (design.box.losses?.Ql === undefined || design.box.losses?.Qa === undefined || design.sourceResistance_ohm === undefined)
+      ? { hints: ["Don't forget the box losses and the amplifier's output resistance: any you did not give are OpenISD defaults, listed in enclosure.sealed.losses and sourceResistance_ohm. Give your own values in box.losses and sourceResistance_ohm. A box with no losses and an ideal amplifier gives a different Fsc and Qtc; sealed_box_resonance with lossless: true shows that figure."] } : {}),
     operatingBand, protectionBand, SPLReference: "OpenISD SPL at 1 m",
     fixedGainInput_Vrms: gain, requestedInput_Vrms: requestedGain, minSPL_dB,
     binding: gain === null ? null : { constraint: binding.name, frequency_hz: binding.frequency_hz,

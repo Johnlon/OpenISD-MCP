@@ -466,3 +466,26 @@ test("sealed_box_resonance applies the source resistance like design_envelope wh
   });
 });
 
+test("sealed results hint when they relied on defaults, and stay quiet when nothing was assumed", async () => {
+  await withWorker(async (worker) => {
+    const call = async (name, input) => (await rpc(worker, "tools/call", { name, arguments: input })).structuredContent;
+    const driver = { Fs_hz: 40, Vas_m3: 0.00764554857984, Qts: 0.39, Vb_m3: 0.005 };
+    const plain = await call("sealed_box_resonance", driver);
+    assert.equal(plain.hints.length, 2);
+    assert.match(plain.hints[0], /^Don't forget the box losses.*Fsc 63\.6126995/);
+    assert.match(plain.hints[1], /^Don't forget the amplifier's output resistance/);
+    const full = await call("sealed_box_resonance", { ...driver, losses: { Ql: 30, Qa: 50 }, Qes: 0.45, Qms: 2.94, Re_ohm: 6.6, sourceResistance_ohm: 0.1 });
+    assert.equal(full.hints, undefined);
+    const lossless = await call("sealed_box_resonance", { ...driver, lossless: true });
+    assert.equal(lossless.hints.length, 1);
+    const driverId = { catalogueId: "e1c11c41-aaed-4b1f-b6d5-cb4eccd6756f" };
+    const bands = { operatingBand: { low_hz: 25, high_hz: 90 }, frequencies_hz: [32], volumeBasis: "net" };
+    const defaults = await call("design_envelope", { design: { driver: driverId, box: { type: "sealed", volume_m3: 0.02 } }, ...bands });
+    assert.equal(defaults.hints.length, 1);
+    assert.match(defaults.hints[0], /^Don't forget the box losses and the amplifier's output resistance/);
+    const given = await call("design_envelope", { design: { driver: driverId, sourceResistance_ohm: 0.1,
+      box: { type: "sealed", volume_m3: 0.02, losses: { Ql: 30, Qa: 50 } } }, ...bands });
+    assert.equal(given.hints, undefined);
+  });
+});
+
