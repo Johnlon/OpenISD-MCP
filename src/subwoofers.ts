@@ -2,7 +2,7 @@ import { OpenISDPassiveRadiatorStandalone, runSweepJob } from "@openisd/design";
 import { z } from "zod";
 import { readRadiator, toolError, type Assets } from "./devices";
 import { engine, result } from "./physics";
-import { DEFAULTS_TEXT } from "./defaults";
+import { DEFAULTS_TEXT, declared } from "./defaults";
 import { buildProject, designInput, enclosure, solvedEnclosure } from "./projects";
 import type { RegisterTool } from "./register-tool";
 import { measureFit, fitInput, resolveVolume } from "./subwoofer-fit";
@@ -347,7 +347,7 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
   return {
     status: errors.length ? "fail" : unverified.length ? "unverified" : "pass",
     design: item, errors, unverified, enclosure: solvedEnclosure(project, design.box.type === "sealed" ? design.box.losses ?? {} : undefined), fit, wiring,
-    sourceResistance_ohm: { value: project.Rs_ohm.value, source: design.sourceResistance_ohm === undefined ? "default" : "given" },
+    sourceResistance_ohm: declared(project.Rs_ohm.value, design.sourceResistance_ohm),
     ...(hints.length ? { hints } : {}),
     operatingBand, protectionBand, SPLReference: "OpenISD SPL at 1 m",
     fixedGainInput_Vrms: gain, requestedInput_Vrms: requestedGain, minSPL_dB,
