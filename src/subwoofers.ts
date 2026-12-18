@@ -1,7 +1,7 @@
-import { OpenISDPassiveRadiatorStandalone, runSweepJob } from "@openisd/design";
+import { OpenISDPassiveRadiatorStandalone, excursionTypeForDisplay, runSweepJob } from "@openisd/design";
 import { z } from "zod";
 import { readRadiator, toolError, type Assets } from "./devices";
-import { engine, result } from "./physics";
+import { appSettings, engine, result } from "./physics";
 import { DEFAULTS_TEXT, declared } from "./defaults";
 import { buildProject, designInput, enclosure, solvedEnclosure } from "./projects";
 import type { RegisterTool } from "./register-tool";
@@ -254,9 +254,6 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
     unverified.push("Driver linear excursion or its convention is unknown.");
   }
   const hints: string[] = [];
-  if (limits.driverXmax_mm === undefined && !conventionUnknown && (xConvention === undefined || xConvention.state === "N")) {
-    hints.push("The record does not state whether its Xmax is one-way or peak-to-peak. Like the OpenISD app, whose default setting reads an unstated Xmax as one-way, this result uses the printed figure as one-way travel. Confirm the convention with the datasheet before relying on the excursion limit.");
-  }
   if (isPR && radiatorLimit === null && limits.radiatorXmax_mm === undefined) unverified.push("Radiator excursion limit or its convention is unknown.");
   if (isVented && limits.maxPortSpeed_m_per_s === undefined) unverified.push("No peak port speed limit was supplied.");
   if (hotRe === null || (limits.thermalPowerPerDriver_W ?? project.driver.specs.Pe_W.value) === null) {
@@ -348,6 +345,12 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
     status: errors.length ? "fail" : unverified.length ? "unverified" : "pass",
     design: item, errors, unverified, enclosure: solvedEnclosure(project, design.box.type === "sealed" ? design.box.losses ?? {} : undefined), fit, wiring,
     sourceResistance_ohm: declared(project.Rs_ohm.value, design.sourceResistance_ohm),
+    // The design package's own answer for what the screen shows beside Xmax: type, provenance letter and note.
+    driverExcursion: (() => {
+      const cell = project.driver.specs.Xmax_m;
+      const shown = excursionTypeForDisplay("Xmax", xConvention, cell.value !== null, appSettings.defaultExcursionConvention(), cell.calculated);
+      return { oneWayLimit_mm: driverLimit.value === null ? null : driverLimit.value * 1000, type: shown.label, provenance: shown.provenance, note: shown.note };
+    })(),
     ...(hints.length ? { hints } : {}),
     operatingBand, protectionBand, SPLReference: "OpenISD SPL at 1 m",
     fixedGainInput_Vrms: gain, requestedInput_Vrms: requestedGain, minSPL_dB,
