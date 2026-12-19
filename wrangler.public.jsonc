@@ -5,6 +5,8 @@
   "compatibility_date": "2026-12-10",
   // Keeping function names wraps every function as it is created, which more than doubled CPU per call.
   "keep_names": false,
+  // Smaller code starts faster.
+  "minify": true,
   // The driver catalogue is attached as text and parsed only when a search needs it.
   "rules": [{ "type": "Text", "globs": ["**/public/catalogue.json"], "fallthrough": true }],
   "compatibility_flags": ["nodejs_compat"],
