@@ -42,25 +42,22 @@ type Basis = "net" | "gross" | undefined;
 
 function inside(cabinet: Cabinet | undefined) {
   if (!cabinet?.external) return null;
-  const { width_m, height_m, depth_m, panelThickness_m } = cabinet.external;
-  return { width_m: width_m - 2 * panelThickness_m, height_m: height_m - 2 * panelThickness_m,
-    depth_m: depth_m - 2 * panelThickness_m };
+  return engine.cabinet.internalDimensions(cabinet.external, cabinet.external.panelThickness_m);
 }
 
 function ductAreaInside(project: OpenISDProject, cabinet: Cabinet | undefined) {
   const port = cabinet?.port;
   const vent = project.box.vented.vent;
-  const thickness = port?.wallThickness_m ?? 0;
-  const diameter = (vent.diameter_m.value ?? 0) + 2 * thickness;
-  const area = vent.shape.value === "slotted"
-    ? ((vent.width_m.value ?? 0) + 2 * thickness) * ((vent.height_m.value ?? 0) + 2 * thickness)
-    : Math.PI * diameter ** 2 / 4;
-  return area * (vent.count.value ?? 1) * (port?.fractionInside ?? 1);
+  return engine.cabinet.ductOuterArea_m2({
+    shape: vent.shape.value === "slotted" ? "slotted" : "round",
+    diameter_m: vent.diameter_m.value ?? 0, width_m: vent.width_m.value ?? 0, height_m: vent.height_m.value ?? 0,
+    count: vent.count.value ?? 1, wallThickness_m: port?.wallThickness_m ?? 0, fractionInside: port?.fractionInside ?? 1,
+  });
 }
 
 function occupies(project: OpenISDProject, cabinet: Cabinet | undefined) {
   const length = project.box.vented.vent.length_m.value;
-  return cabinet?.port?.occupiedVolume_m3 ?? (length === null ? null : ductAreaInside(project, cabinet) * length);
+  return cabinet?.port?.occupiedVolume_m3 ?? (length === null ? null : engine.cabinet.ductVolume_m3(ductAreaInside(project, cabinet), length));
 }
 
 export function resolveVolume(project: OpenISDProject, basis: Basis, cabinet: Cabinet | undefined) {
@@ -72,7 +69,7 @@ export function resolveVolume(project: OpenISDProject, basis: Basis, cabinet: Ca
   const missing: string[] = [];
   const driverDisplacement = project.driver.specs.DVol_m3.value;
   const totalDriverDisplacement = cabinet?.driverDisplacement_m3 ??
-    (driverDisplacement === null ? undefined : driverDisplacement * project.nDrivers.value);
+    (driverDisplacement === null ? undefined : engine.cabinet.allOf(driverDisplacement, project.nDrivers.value));
   if (totalDriverDisplacement === undefined) missing.push("Driver displacement is unknown.");
   if (cabinet?.bracingDisplacement_m3 === undefined) missing.push("Bracing displacement is unknown.");
   if (pr && cabinet?.radiatorDisplacement_m3 === undefined) missing.push("Radiator displacement is unknown.");
@@ -82,40 +79,34 @@ export function resolveVolume(project: OpenISDProject, basis: Basis, cabinet: Ca
   if (vented && cabinet?.port?.layout === "folded" && cabinet.port.occupiedVolume_m3 === undefined) {
     missing.push("Folded duct occupied volume is unknown.");
   }
-  const other = (totalDriverDisplacement ?? 0) + (cabinet?.bracingDisplacement_m3 ?? 0)
-    + (pr ? cabinet?.radiatorDisplacement_m3 ?? 0 : 0) + (cabinet?.otherDisplacement_m3 ?? 0);
+  const other = engine.cabinet.total_m3([totalDriverDisplacement ?? 0, cabinet?.bracingDisplacement_m3 ?? 0,
+    pr ? cabinet?.radiatorDisplacement_m3 ?? 0 : 0, cabinet?.otherDisplacement_m3 ?? 0]);
   if (basis !== "gross") return { missingForFit: missing, otherVolume_m3: other };
   if (missing.length) return { missing, missingForFit: missing, otherVolume_m3: other };
   if (!volume || specified === null || !(specified > other)) {
     return { error: "Total internal volume must exceed the known displacements.", missingForFit: missing, otherVolume_m3: other };
   }
-  const available = specified - other;
+  const available = engine.cabinet.remaining_m3(specified, other);
   const enclosure = type === "vented" ? project.box.vented
     : type === "box-passive-radiator" ? project.box.passiveRadiator : project.box.sealed;
   const target = enclosure.volume_m3;
   if (!vented || !project.box.vented.tuning_goal_hz.entered || cabinet?.port?.occupiedVolume_m3 !== undefined) {
-    const net = available - (vented ? occupies(project, cabinet) ?? Infinity : 0);
+    const net = engine.cabinet.remaining_m3(available, vented ? occupies(project, cabinet) ?? Infinity : 0);
     if (!(net > 0)) return { error: "There is no air volume left after the duct and other displacements.", missingForFit: missing, otherVolume_m3: other };
     target.set(net);
   } else {
     // OpenISD's tuned port length is K / V - E. Substitute it in V + A * length = available.
     const { vent, tuning_goal_hz } = project.box.vented;
     const tuning = tuning_goal_hz.value!;
-    const fullLength = vent.lengthForTuning_m(available, tuning);
-    const halfLength = vent.lengthForTuning_m(available / 2, tuning);
-    if (fullLength === null || halfLength === null) {
+    const solved = engine.cabinet.tunedNetVolume(available, ductAreaInside(project, cabinet),
+      (volume_m3) => vent.lengthForTuning_m(volume_m3, tuning));
+    if (solved.kind === "unresolved") {
       return { missing: ["The port geometry cannot be resolved."], missingForFit: missing, otherVolume_m3: other };
     }
-    const area = ductAreaInside(project, cabinet);
-    const K = (halfLength - fullLength) * available;
-    const sum = available + area * (halfLength - 2 * fullLength);
-    const root = Math.sqrt(sum ** 2 - 4 * area * K);
-    const roots = [(sum + root) / 2, (sum - root) / 2];
-    const net = roots.find((v) => v > 0 && v <= available + 1e-10 && (vent.lengthForTuning_m(v, tuning) ?? -1) > 0);
-    if (net === undefined) {
+    if (solved.kind === "none") {
       return { error: "No positive net volume and port length satisfy the gross volume.", missingForFit: missing, otherVolume_m3: other };
     }
-    target.set(net);
+    target.set(solved.volume_m3);
   }
   return { missingForFit: missing, otherVolume_m3: other };
 }
@@ -130,17 +121,16 @@ export function measureFit(project: OpenISDProject, cabinet: Cabinet | undefined
   const netVolume_m3 = project.box.volumeOf(type)?.value ?? null;
   const ductVolume_m3 = vented ? occupies(project, cabinet) : 0;
   const minimumGrossVolume_m3 = netVolume_m3 === null ? null
-    : netVolume_m3 + (ductVolume_m3 ?? 0) + volume.otherVolume_m3;
+    : engine.cabinet.total_m3([netVolume_m3, ductVolume_m3 ?? 0, volume.otherVolume_m3]);
   const grossVolume_m3 = netVolume_m3 !== null && ductVolume_m3 !== null && !volume.missingForFit.length
     ? minimumGrossVolume_m3 : null;
-  const internalCapacity_m3 = internal && Math.min(internal.width_m, internal.height_m, internal.depth_m) > 0
-    ? internal.width_m * internal.height_m * internal.depth_m : null;
+  const internalCapacity_m3 = internal && engine.cabinet.capacity_m3(internal);
   const compare = (name: string, need: number | null | undefined, available: number | null | undefined) => {
     if (need == null || available == null) unchecked.push(name + " was not verified.");
-    else if (need > available + 1e-8) failures.push(name + " exceeds the available space or limit.");
+    else if (engine.cabinet.exceeds(need, available)) failures.push(name + " exceeds the available space or limit.");
   };
   if (internal && internalCapacity_m3 === null) failures.push("Panel thickness leaves no positive internal dimensions.");
-  if (internalCapacity_m3 !== null && minimumGrossVolume_m3 !== null && minimumGrossVolume_m3 > internalCapacity_m3 + 1e-8) {
+  if (internalCapacity_m3 !== null && minimumGrossVolume_m3 !== null && engine.cabinet.exceeds(minimumGrossVolume_m3, internalCapacity_m3)) {
     failures.push("Net volume plus known displacement exceeds cabinet capacity.");
   }
   if (internalCapacity_m3 === null) unchecked.push("Cabinet dimensions were not verified.");
@@ -148,15 +138,13 @@ export function measureFit(project: OpenISDProject, cabinet: Cabinet | undefined
     unchecked.push("Component placement and interference were not verified.");
   }
   const driverDepth = cabinet?.driverDepth_m ?? project.driver.specs.Depth_m.value;
-  compare("Driver mounting depth", driverDepth === null ? null : driverDepth + (cabinet?.driverRearClearance_m ?? 0),
+  compare("Driver mounting depth", driverDepth === null ? null : engine.cabinet.stack_m(driverDepth, cabinet?.driverRearClearance_m ?? 0),
     internal?.depth_m);
   const frame = cabinet?.driverFrameDiameter_m;
   if (internal && frame) {
     const outer = cabinet!.external!;
-    const across = Math.floor(outer.width_m / frame);
-    const down = Math.floor(outer.height_m / frame);
-    if (across * down < (project.nDrivers.value ?? 1)) unchecked.push("Driver positions on the baffle were not verified.");
-    if (frame > Math.min(outer.width_m, outer.height_m)) failures.push("A driver frame exceeds the baffle dimensions.");
+    if (engine.cabinet.positions(outer.width_m, outer.height_m, frame, frame) < (project.nDrivers.value ?? 1)) unchecked.push("Driver positions on the baffle were not verified.");
+    if (frame > outer.width_m || frame > outer.height_m) failures.push("A driver frame exceeds the baffle dimensions.");
   } else unchecked.push("Driver frame fit was not verified.");
   if (vented) {
     const port = cabinet?.port;
@@ -179,7 +167,7 @@ export function measureFit(project: OpenISDProject, cabinet: Cabinet | undefined
     } else {
       const axis = port?.axis ?? "depth";
       const clearance = port?.mouthClearance_m;
-      const required = length === null ? null : length * (port?.fractionInside ?? 1) + (clearance ?? 0);
+      const required = length === null ? null : engine.cabinet.straightRun_m(length, port?.fractionInside ?? 1, clearance ?? 0);
       compare(clearance === undefined ? "Minimum straight port run" : "Straight port run including mouth clearance",
         required, internal?.[`${axis}_m`]);
       if (clearance === undefined) unchecked.push("Port mouth clearance was not verified.");
@@ -188,12 +176,14 @@ export function measureFit(project: OpenISDProject, cabinet: Cabinet | undefined
       const d = vent.diameter_m.value;
       const w = vent.shape.value === "slotted" ? vent.width_m.value : d;
       const h = vent.shape.value === "slotted" ? vent.height_m.value : d;
-      const wall = 2 * (port?.wallThickness_m ?? 0);
+      const wall = port?.wallThickness_m ?? 0;
       const count = vent.count.value ?? 1;
       if (internal && w && h) {
-        if (w + wall > internal[transverse[0]] || h + wall > internal[transverse[1]]) {
+        const partWidth = engine.cabinet.outerSize_m(w, wall);
+        const partHeight = engine.cabinet.outerSize_m(h, wall);
+        if (partWidth > internal[transverse[0]] || partHeight > internal[transverse[1]]) {
           failures.push("Port cross-section exceeds the cabinet dimensions.");
-        } else if (Math.floor(internal[transverse[0]] / (w + wall)) * Math.floor(internal[transverse[1]] / (h + wall)) < count) {
+        } else if (engine.cabinet.positions(internal[transverse[0]], internal[transverse[1]], partWidth, partHeight) < count) {
           unchecked.push("Port positions were not verified.");
         }
       }
@@ -205,15 +195,11 @@ export function measureFit(project: OpenISDProject, cabinet: Cabinet | undefined
     if (cabinet?.maxAddedMassPerRadiator_kg !== undefined) compare("Added mass per radiator", radiator.addedMass_kg.value, cabinet.maxAddedMassPerRadiator_kg);
     const depth = cabinet?.radiatorDepth_m ?? radiator.radiator.spec.Depth_m.value;
     const clearance = cabinet?.radiatorRearClearance_m;
-    compare("Radiator depth and rear travel clearance", depth === null || clearance === undefined ? null : depth + clearance,
+    compare("Radiator depth and rear travel clearance", depth === null || clearance === undefined ? null : engine.cabinet.stack_m(depth, clearance),
       cabinet?.radiatorMountingDepthAvailable_m);
     if (clearance === undefined) unchecked.push("Radiator clearance at the operating excursion was not verified.");
     if (cabinet?.radiatorFrameDiameter_m === undefined || !cabinet.external) unchecked.push("Radiator frame fit was not verified.");
-    else if (cabinet.radiatorFrameDiameter_m > Math.max(
-      Math.min(cabinet.external.width_m, cabinet.external.height_m),
-      Math.min(cabinet.external.width_m, cabinet.external.depth_m),
-      Math.min(cabinet.external.height_m, cabinet.external.depth_m),
-    )) failures.push("A radiator frame exceeds all cabinet faces.");
+    else if (cabinet.radiatorFrameDiameter_m > engine.cabinet.largestFace_m(cabinet.external)) failures.push("A radiator frame exceeds all cabinet faces.");
   }
   return { netVolume_m3, grossVolume_m3, minimumGrossVolume_m3, ductVolume_m3, internalCapacity_m3, failures, unchecked };
 }

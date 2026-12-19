@@ -1,3 +1,4 @@
+import { engine } from "./physics";
 import { z } from "zod";
 import records from "../public/catalogue.json";
 import manifest from "../public/catalogue-manifest.json";
@@ -89,13 +90,11 @@ function rankBy(field: keyof ReturnType<typeof normalizedDriverTravel>) {
 
 export function oneWay(value: number | null | undefined, convention: string | undefined | null) {
   if (typeof value !== "number") return null;
-  if (convention === "one-way") return value;
-  if (convention === "peak-to-peak") return value / 2;
-  return null;
+  return engine.envelope.statedOneWayExcursion(value, convention);
 }
 
 export function oneWayTravel(value: number | null, area: number | null | undefined) {
-  return { oneWayXmax_m: value, oneWayVd_m3: value !== null && typeof area === "number" ? value * area : null };
+  return { oneWayXmax_m: value, oneWayVd_m3: value !== null && typeof area === "number" ? engine.pr.displacement(area, value) : null };
 }
 
 export function normalizedDriverTravel(record: (typeof records)[number]) {

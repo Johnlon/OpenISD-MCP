@@ -91,12 +91,8 @@ function inferVentedBox(input: z.output<typeof portInput>) {
     reason: "The inputs did not yield a finite positive value for this port model." });
 
   if (solveFor === "port_area") {
-    // Effective length grows with diameter; inertance gives a second constraint
-    // proportional to diameter squared. Keep the positive root.
-    const diameterScale = engine.vent.lengthForTuning(Vb_m3!, tuning, Math.PI / 4, count, air, 0);
-    const halfCorrection = endCorrection / (2 * diameterScale);
-    const equivalentDiameter_m = halfCorrection + Math.hypot(halfCorrection, Math.sqrt(physicalLength_m! / diameterScale));
-    const area_m2 = Math.PI * (equivalentDiameter_m / 2) ** 2;
+    const equivalentDiameter_m = engine.vent.diameterForTuning_m(Vb_m3!, tuning, physicalLength_m!, count, air, endCorrection);
+    const area_m2 = portArea({ shape: "round", diameter_m: equivalentDiameter_m });
     return Number.isFinite(area_m2) && area_m2 > 0
       ? result({ ...base, status: "estimated", Vb_m3, physicalLength_m, area_m2, equivalentDiameter_m, endCorrection })
       : invalid();
@@ -105,9 +101,7 @@ function inferVentedBox(input: z.output<typeof portInput>) {
   const area_m2 = portArea(input.section!);
   if (!Number.isFinite(area_m2) || area_m2 <= 0) return invalid();
   if (solveFor === "net_volume") {
-    // At fixed duct geometry the tuning varies with the inverse square root of volume.
-    const atOneCubicMetre = engine.vent.tuningFromLength(1, physicalLength_m!, area_m2, count, air, endCorrection);
-    const inferredVolume_m3 = (atOneCubicMetre / tuning) ** 2;
+    const inferredVolume_m3 = engine.vent.volumeForTuning(tuning, physicalLength_m!, area_m2, count, air, endCorrection);
     return Number.isFinite(inferredVolume_m3) && inferredVolume_m3 > 0
       ? result({ ...base, status: "estimated", Vb_m3: inferredVolume_m3, physicalLength_m, area_m2, endCorrection })
       : invalid();
@@ -118,8 +112,7 @@ function inferVentedBox(input: z.output<typeof portInput>) {
   if (solveFor === "effective_length") {
     return result({ ...base, status: "estimated", Vb_m3, area_m2, effectiveLength_m });
   }
-  const equivalentDiameter_m = 2 * Math.sqrt(area_m2 / Math.PI);
-  const inferredEndCorrection = (effectiveLength_m - physicalLength_m!) / equivalentDiameter_m;
+  const inferredEndCorrection = engine.vent.endCorrectionFor(effectiveLength_m, physicalLength_m!, area_m2);
   if (!Number.isFinite(inferredEndCorrection)) return invalid();
   const status = inferredEndCorrection >= 0 ? "estimated" : "inconsistent";
   return result({ ...base, status, Vb_m3, physicalLength_m, area_m2, effectiveLength_m,
@@ -153,7 +146,7 @@ function inferRadiatorBallast(input: z.output<typeof ballastInput>) {
   if (![noBallastTuning_hz, inferredMovingMassPerRadiator_kg].every((value) => Number.isFinite(value) && value > 0)) {
     return result({ status: "inconsistent", reason: "The inputs did not yield finite tuning and moving mass." });
   }
-  const massDifferencePerRadiator_kg = inferredMovingMassPerRadiator_kg - Mmd_kg;
+  const massDifferencePerRadiator_kg = engine.pr.addedMass_kg(inferredMovingMassPerRadiator_kg, Mmd_kg);
   const addedMassPerRadiator_kg = massDifferencePerRadiator_kg >= 0 ? massDifferencePerRadiator_kg : null;
   return result({
     status: addedMassPerRadiator_kg === null ? "inconsistent" : "estimated",
@@ -161,7 +154,7 @@ function inferRadiatorBallast(input: z.output<typeof ballastInput>) {
     ...(radiator.source === "catalogue" ? { catalogueId: radiator.catalogueId } : {}),
     bareMovingMassPerRadiator_kg: Mmd_kg, inferredMovingMassPerRadiator_kg,
     addedMassPerRadiator_kg,
-    totalAddedMass_kg: addedMassPerRadiator_kg === null ? null : addedMassPerRadiator_kg * radiatorCount!,
+    totalAddedMass_kg: addedMassPerRadiator_kg === null ? null : engine.cabinet.allOf(addedMassPerRadiator_kg, radiatorCount!),
     ...(addedMassPerRadiator_kg === null ? {
       reason: "The measured tuning is above the unweighted radiator tuning. Check the volume, radiator data and measurement.",
       massDifferencePerRadiator_kg,

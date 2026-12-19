@@ -104,22 +104,6 @@ function clarify(candidates: Candidate[], input: Calculation) {
   return questions.length ? { status: "needs_clarification", questions } : null;
 }
 
-function logGridValue(frequencies: number[], values: number[], f: number) {
-  const i = frequencies.findIndex((value) => value >= f);
-  if (i <= 0) return values[i === -1 ? values.length - 1 : 0];
-  const fraction = Math.log(f / frequencies[i - 1]) / Math.log(frequencies[i] / frequencies[i - 1]);
-  return values[i - 1] + fraction * (values[i] - values[i - 1]);
-}
-
-function lowerCrossing(fs: number[], spl: number[], reference: number, reference_hz: number) {
-  const threshold = reference - 3;
-  for (let i = fs.length - 2; i >= 0; i--) {
-    if (fs[i + 1] > reference_hz || spl[i] >= threshold || spl[i + 1] < threshold) continue;
-    return fs[i] * (fs[i + 1] / fs[i]) ** ((threshold - spl[i]) / (spl[i + 1] - spl[i]));
-  }
-  return null;
-}
-
 function cachedAssets(assets: Assets): Assets {
   const requests = new Map<string, Promise<Response>>();
   return {
@@ -168,7 +152,7 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
 
   const fmin = protectionBand.low_hz;
   const fmax = protectionBand.high_hz;
-  const reference_hz = input.f3Reference_hz ?? Math.sqrt(operatingBand.low_hz * operatingBand.high_hz);
+  const reference_hz = input.f3Reference_hz ?? engine.envelope.referenceFrequency_hz(operatingBand.low_hz, operatingBand.high_hz);
   if (reference_hz < operatingBand.low_hz || reference_hz > operatingBand.high_hz) {
     return fail("The F3 reference frequency must be within the operating band.");
   }
@@ -208,7 +192,7 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
       const explicit = convention?.state === "E" || convention?.state === "C";
       const oneWay = spec.excursionLimit(source, engine.pr).value;
       if (oneWay !== null && (explicit || (source === "Xlim" && convention?.state !== "L") || spec.Xmax_m.calculated)) {
-        radiatorLimit = { mm: oneWay * 1000, source };
+        radiatorLimit = { mm: engine.envelope.millimetres(oneWay), source };
       }
     }
   }
@@ -220,26 +204,21 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
   const load = project.driveLoad;
   const hotRe = project.driver.hotRe_ohm(load.alfaVC_per_K, project.vcTempRise_K.value ?? 0);
   const bounds: Bound[] = [];
-  const electrical = (sw: typeof values, i: number) => {
-    const totalVoltage = reference_Vrms * 10 ** (sw.fltMag[i] / 20);
-    const totalCurrent = totalVoltage / sw.zmag[i];
-    const voltage_Vrms = totalVoltage / coilOutputs;
-    const current_Arms = totalCurrent;
-    const terminalPower_W = voltage_Vrms * current_Arms * Math.cos(sw.zph[i] * Math.PI / 180);
-    const driverCurrent = totalCurrent / (seriesDrivers ? 1 : drivers);
-    return { voltage_Vrms, current_Arms, terminalPower_W,
-      coilHeatPerDriver_W: hotRe === null ? null : driverCurrent ** 2 * hotRe };
-  };
+  const electrical = (sw: typeof values, i: number) => engine.envelope.electrics({
+    drive_Vrms: reference_Vrms, filterGain_dB: sw.fltMag[i], impedance_ohm: sw.zmag[i], phase_deg: sw.zph[i],
+    outputs: coilOutputs, currentPaths: seriesDrivers ? 1 : drivers, hotRe_ohm: hotRe,
+  });
+  const scaling = (unit: Unit) => unit === "W" ? "power" as const : "amplitude" as const;
   const addBounds = (sw: typeof values) => {
     bounds.length = 0;
     const add = (name: string, unit: Unit, max: number | null | undefined, get: Bound["get"]) => {
       if (max != null && max >= 0) bounds.push({ name, unit, max, get });
     };
-    add("driver excursion", "mm", limits.driverXmax_mm ?? (driverLimit.value === null ? null : driverLimit.value * 1000), (i) => sw.exc[i]);
+    add("driver excursion", "mm", limits.driverXmax_mm ?? (driverLimit.value === null ? null : engine.envelope.millimetres(driverLimit.value)), (i) => sw.exc[i]);
     if (isPR) {
       add("radiator excursion", "mm", limits.radiatorXmax_mm ?? radiatorLimit?.mm, (i) => sw.excPR[i]);
       if (item.cabinet?.radiatorRearClearance_m !== undefined) {
-        add("radiator rear clearance", "mm", item.cabinet.radiatorRearClearance_m * 1000, (i) => sw.excPR[i]);
+        add("radiator rear clearance", "mm", engine.envelope.millimetres(item.cabinet.radiatorRearClearance_m), (i) => sw.excPR[i]);
       }
     }
     if (isVented) add("port speed", "m/s peak", limits.maxPortSpeed_m_per_s, (i) => sw.pv[i]);
@@ -259,11 +238,11 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
   if (hotRe === null || (limits.thermalPowerPerDriver_W ?? project.driver.specs.Pe_W.value) === null) {
     unverified.push("Driver thermal limit or DC resistance is unknown.");
   }
-  const filterBoost_dB = Math.max(...values.fltMag, ...[...exact.values()].map((sw) => sw.fltMag[0]), 0);
-  if (limits.dspHeadroom_dB !== undefined && filterBoost_dB > limits.dspHeadroom_dB + 1e-6) {
+  const filterBoost_dB = engine.envelope.peakBoost_dB([...values.fltMag, ...[...exact.values()].map((sw) => sw.fltMag[0])]);
+  if (limits.dspHeadroom_dB !== undefined && engine.envelope.exceedsHeadroom(filterBoost_dB, limits.dspHeadroom_dB)) {
     errors.push("DSP filter boost exceeds the supplied headroom.");
   }
-  if (input.sampleRate_hz !== undefined && fmax >= input.sampleRate_hz / 2) {
+  if (input.sampleRate_hz !== undefined && fmax >= engine.filters.nyquist_hz(input.sampleRate_hz)) {
     errors.push("The protection band must end below the DSP sample rate's Nyquist frequency.");
   }
   const digitalDSP = input.sampleRate_hz === undefined ? null : dspSettings(design.filters ?? [], input.sampleRate_hz);
@@ -271,17 +250,15 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
   const envelopeAt = (frequency_hz: number, i: number): Limiter => {
     let limiter: Limiter = { gain: Infinity, name: "none supplied", frequency_hz };
     for (const bound of bounds) {
-      const base = Math.abs(bound.get(i));
-      if (base === 0) continue;
-      const gain = bound.unit === "W" ? Math.sqrt(bound.max / base) : bound.max / base;
-      if (gain < limiter.gain) limiter = { name: bound.name, frequency_hz, gain };
+      const { gain } = engine.envelope.againstLimit(scaling(bound.unit), bound.get(i), bound.max);
+      if (gain !== null && gain < limiter.gain) limiter = { name: bound.name, frequency_hz, gain };
     }
     return limiter;
   };
   const peaks = new Map<string, { frequency_hz: number; referenceValue: number; maximum: number; unit: Unit }>();
   const collectPeaks = (frequency_hz: number, i: number) => {
     for (const bound of bounds) {
-      const referenceValue = Math.abs(bound.get(i));
+      const referenceValue = engine.envelope.againstLimit(scaling(bound.unit), bound.get(i), bound.max).load;
       if (referenceValue <= (peaks.get(bound.name)?.referenceValue ?? -Infinity)) continue;
       peaks.set(bound.name, { frequency_hz, referenceValue, maximum: bound.max, unit: bound.unit });
     }
@@ -298,31 +275,30 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
   }
   const binding = points.reduce((lowest, point) => point.cap.gain < lowest.gain ? point.cap : lowest, points[0].cap);
   const gain = Number.isFinite(binding.gain) ? binding.gain : null;
-  const level = (spl: number, scale: number | null) => scale !== null && scale > 0 ? spl + 20 * Math.log10(scale) : null;
   const operating = points.filter(({ f }) => f >= operatingBand.low_hz && f <= operatingBand.high_hz);
-  const minSPL_dB = level(Math.min(...operating.map(({ spl }) => spl)), gain);
+  const minSPL_dB = engine.envelope.levelAtGain_dB(Math.min(...operating.map(({ spl }) => spl)), gain);
   let requestedGain: number | null = driveVoltage_V ?? null;
   if (drivePower_W !== undefined) {
     const requested = await buildProject(assets, { ...design, driveVoltage_V: undefined, drivePower_W });
     if (!Array.isArray(requested)) requestedGain = requested.driveVoltage_V.value;
   }
-  if (requestedGain !== null && gain !== null && requestedGain > gain * (1 + 1e-6)) errors.push("Requested drive exceeds the envelope.");
+  if (requestedGain !== null && gain !== null && engine.envelope.exceedsDrive(requestedGain, gain)) errors.push("Requested drive exceeds the envelope.");
   const reportGain = requestedGain ?? gain;
   const checks = [...peaks].map(([constraint, { frequency_hz, maximum, referenceValue, unit }]) => {
-    const atFixedGain = gain === null ? null : referenceValue * gain ** (unit === "W" ? 2 : 1);
+    const atFixedGain = gain === null ? null : engine.envelope.atGain(scaling(unit), referenceValue, gain);
     return { constraint, frequency_hz, unit, maximum, atFixedGain,
-      remainingMargin: atFixedGain === null ? null : maximum - atFixedGain };
+      remainingMargin: atFixedGain === null ? null : engine.envelope.headroom(maximum, atFixedGain) };
   });
   const samples = (frequencies_hz.length ? frequencies_hz : [operatingBand.low_hz, reference_hz, operatingBand.high_hz]).map((f) => {
     const sw = exact.get(f) ?? values;
-    const index = sw === values ? values.fs.reduce((best, value, i) => Math.abs(value - f) < Math.abs(values.fs[best] - f) ? i : best, 0) : 0;
+    const index = sw === values ? engine.envelope.nearestIndex(values.fs, f) : 0;
     addBounds(sw);
     const point = envelopeAt(f, index);
     const e = electrical(sw, index);
     const scale = (metric: number | null, square = false) => reportGain === null || metric === null ? null
-      : metric * (square ? reportGain ** 2 : reportGain);
-    return { frequency_hz: f, SPL_dB: level(sw.spl[index], reportGain), fixedGainSPL_dB: level(sw.spl[index], gain),
-      pointLimitSPL_dB: level(sw.spl[index], Number.isFinite(point.gain) ? point.gain : null), limitingConstraint: point.name,
+      : engine.envelope.atGain(square ? "power" : "amplitude", metric, reportGain);
+    return { frequency_hz: f, SPL_dB: engine.envelope.levelAtGain_dB(sw.spl[index], reportGain), fixedGainSPL_dB: engine.envelope.levelAtGain_dB(sw.spl[index], gain),
+      pointLimitSPL_dB: engine.envelope.levelAtGain_dB(sw.spl[index], Number.isFinite(point.gain) ? point.gain : null), limitingConstraint: point.name,
       driverExcursion_mm: scale(sw.exc[index]), radiatorExcursion_mm: isPR ? scale(sw.excPR[index]) : null,
       portSpeed_m_per_s: isVented ? scale(sw.pv[index]) : null,
       output_Vrms: scale(e.voltage_Vrms), output_Arms: scale(e.current_Arms),
@@ -332,8 +308,8 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
   const lower = fmin > 1 ? project.sweep({ fmin: 1, fmax: fmin, N: resolution }).values : null;
   const f3Points = [...(lower ? lower.fs.map((f, i) => ({ f, spl: lower.spl[i] })) : []), ...points]
     .sort((a, b) => a.f - b.f);
-  const reference_dB = exact.get(reference_hz)?.spl[0] ?? logGridValue(values.fs, values.spl, reference_hz);
-  const f3_hz = lowerCrossing(f3Points.map(({ f }) => f), f3Points.map(({ spl }) => spl), reference_dB, reference_hz);
+  const reference_dB = exact.get(reference_hz)?.spl[0] ?? engine.envelope.valueAt(values.fs, values.spl, reference_hz);
+  const f3_hz = engine.envelope.lowerCrossing_hz(f3Points.map(({ f }) => f), f3Points.map(({ spl }) => spl), reference_dB, reference_hz);
   if (input.maxF3_hz !== undefined) {
     if (f3_hz === null) unverified.push("F3 could not be checked against the requested maximum.");
     else if (f3_hz > input.maxF3_hz) errors.push("Achieved F3 exceeds the requested maximum.");
@@ -355,7 +331,7 @@ async function calculate(assets: Assets, item: Candidate, input: Calculation, re
     operatingBand, protectionBand, SPLReference: "OpenISD SPL at 1 m",
     fixedGainInput_Vrms: gain, requestedInput_Vrms: requestedGain, minSPL_dB,
     binding: gain === null ? null : { constraint: binding.name, frequency_hz: binding.frequency_hz,
-      requestedDriveMargin_dB: requestedGain === null ? null : 20 * Math.log10(gain / requestedGain) },
+      requestedDriveMargin_dB: requestedGain === null ? null : engine.envelope.margin_dB(gain, requestedGain) },
     f3_hz, f3Reference_hz: reference_hz, f3ReferenceSPL_dB_at_1V: reference_dB,
     filterBoost_dB, requiredDSPHeadroom_dB: filterBoost_dB,
     radiatorExcursionLimit: limits.radiatorXmax_mm === undefined ? radiatorLimit : { mm: limits.radiatorXmax_mm, source: "caller" },
@@ -511,7 +487,7 @@ export function registerSubwooferTools(register: RegisterTool, assets: Assets, g
       fineChecks++;
       if (meets(final)) verified.push(final);
       else closest.push({ ...final, targetShortfall_dB: input.targetSPL_dB === undefined || !Number.isFinite(spl(final))
-        ? null : Math.max(0, input.targetSPL_dB - spl(final)) });
+        ? null : engine.envelope.shortfall_dB(input.targetSPL_dB, spl(final)) });
     }
     const candidateChecks = screened.slice(0, 24).map((coarse) => {
       const row = refined.get(coarse) ?? coarse;
@@ -523,7 +499,7 @@ export function registerSubwooferTools(register: RegisterTool, assets: Assets, g
         portLength_m: "enclosure" in row ? row.enclosure?.ports[0]?.length_m?.value ?? null : null,
         minSPL_dB: Number.isFinite(spl(row)) ? spl(row) : null,
         targetShortfall_dB: input.targetSPL_dB === undefined || !Number.isFinite(spl(row)) ? null
-          : Math.max(0, input.targetSPL_dB - spl(row)),
+          : engine.envelope.shortfall_dB(input.targetSPL_dB, spl(row)),
         errors: "errors" in row ? row.errors : [], unverified: "unverified" in row ? row.unverified : [] };
     });
     const comparison = { operatingBand: input.operatingBand, protectionBand: input.protectionBand,

@@ -84,11 +84,7 @@ export const portSection = z.discriminatedUnion("shape", [
 ]).describe("Internal cross section of one port.");
 
 export function portArea(section: z.output<typeof portSection>) {
-  switch (section.shape) {
-    case "round": return Math.PI * (section.diameter_m / 2) ** 2;
-    case "slotted": return section.width_m * section.height_m;
-    case "area": return section.area_m2;
-  }
+  return engine.vent.crossSectionArea_m2(section);
 }
 
 function portLength(Vb_m3: number, Fb_hz: number, area_m2: number, portCount: number, air: FixedAir, endCorrection: number) {

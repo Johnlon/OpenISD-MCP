@@ -64,7 +64,7 @@ export function registerEngineeringTools(registerTool: RegisterTool) {
     const air = new FixedAir({ c: s.speedOfSound_m_per_s, rho: s.density_kg_per_m3 });
     const pr = { Vb: s.Vb_m3, prMmd: s.Mmd_kg, prSd: s.Sd_m2, prCms: s.Cms_m_per_N, prNum: s.radiatorCount, prMadd: 0 };
     const maxTuning_hz = engine.pr.tuning(pr, air);
-    const added = s.addedMass_kg ?? engine.pr.massForFp(pr, s.targetHz!, air) - s.Mmd_kg;
+    const added = s.addedMass_kg ?? engine.pr.addedMass_kg(engine.pr.massForFp(pr, s.targetHz!, air), s.Mmd_kg);
     const tuning = engine.pr.tuning({ ...pr, prMadd: added }, air);
     return result({ addedMass_kg: added, tuning_hz: tuning, reachable: added >= 0, maxTuning_hz,
       freeAirResonance_hz: engine.pr.fsWithMass(s.Mmd_kg, added, s.Cms_m_per_N) });

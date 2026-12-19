@@ -87,7 +87,7 @@ function evaluateRadiator(row: CatalogueRadiator, input: Criteria, driverVd_m3: 
   for (let count = minimumCountForDisplacement; count <= input.maxRadiatorCount; count += 1) {
     const params = { Vb: input.volume_m3, prMmd: Mms_kg, prMadd: 0, prSd: Sd_m2, prCms: Cms_m_per_N, prNum: count };
     const noBallastTuning_hz = engine.pr.tuning(params, air);
-    const addedMassPerRadiator_kg = engine.pr.massForFp(params, input.targetTuning_hz, air) - Mms_kg;
+    const addedMassPerRadiator_kg = engine.pr.addedMass_kg(engine.pr.massForFp(params, input.targetTuning_hz, air), Mms_kg);
     if (!Number.isFinite(addedMassPerRadiator_kg) || !Number.isFinite(noBallastTuning_hz)) {
       return { excluded: "unavailableTuning" } as const;
     }
@@ -98,8 +98,8 @@ function evaluateRadiator(row: CatalogueRadiator, input: Criteria, driverVd_m3: 
         name: row.name, catalogueId: row.uuid, productPage: row.productPage, datasheet: row.datasheet,
         discontinued: row.discontinued, catalogueWarning: row.dq,
         count, minimumCountForDisplacement, oneWayExcursion_m, displacementPerRadiator_m3: displacement_m3,
-        combinedDisplacement_m3: count * displacement_m3, noBallastTuning_hz,
-        addedMassPerRadiator_kg, totalAddedMass_kg: count * addedMassPerRadiator_kg,
+        combinedDisplacement_m3: engine.cabinet.allOf(displacement_m3, count), noBallastTuning_hz,
+        addedMassPerRadiator_kg, totalAddedMass_kg: engine.cabinet.allOf(addedMassPerRadiator_kg, count),
         dampingKnown: known(Rms_kg_per_s),
         excursionNote: problem ?? null,
       },
