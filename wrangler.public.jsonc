@@ -9,6 +9,8 @@
   "minify": true,
   // The driver catalogue is attached as text and parsed only when a search needs it.
   "rules": [{ "type": "Text", "globs": ["**/public/catalogue.json"], "fallthrough": true }],
+  // One copy of the input-checking library for every package, without its unused language packs (see scripts/slim_zod.py).
+  "alias": { "zod": "./.build/zod" },
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./public",

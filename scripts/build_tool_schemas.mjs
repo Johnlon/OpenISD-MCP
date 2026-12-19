@@ -1,4 +1,4 @@
-// Writes src/tool-schemas.generated.json: each tool's input schema exactly as a freshly worked-out tool list states it.
+// Writes src/tool-schemas.generated.ts: each tool's input schema exactly as a freshly worked-out tool list states it.
 // Run after any change to a tool's inputs; the test suite fails when the file is out of date.
 import { writeFile } from "node:fs/promises";
 import { unstable_dev } from "wrangler";
@@ -19,11 +19,16 @@ export async function listTools(vars) {
   }
 }
 
+/** The file's whole text: the schemas as JSON, held in one string. */
+export function storedForm(schemas) {
+  return "// Made by scripts/build_tool_schemas.mjs. Do not edit.\nexport default " + JSON.stringify(JSON.stringify(schemas)) + ";\n";
+}
+
 export async function freshSchemas() {
   const tools = await listTools({ MCP_FRESH_TOOL_LIST: "1" });
   return Object.fromEntries(tools.map(({ name, inputSchema }) => [name, inputSchema]).sort(([a], [b]) => a < b ? -1 : 1));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  await writeFile("src/tool-schemas.generated.json", JSON.stringify(await freshSchemas()) + "\n");
+  await writeFile("src/tool-schemas.generated.ts", storedForm(await freshSchemas()));
 }

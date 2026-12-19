@@ -161,7 +161,7 @@ export async function handleProtocol<Bindings extends Env>(
   const allowed = env.MCP_PREVIEW_HOST ? [...hosts, env.MCP_PREVIEW_HOST] : hosts;
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(request.url).hostname);
   const mode = local ? env.MCP_SUBWOOFER_BENCHMARK_MODE : undefined;
-  const register = local && env.MCP_FRESH_TOOL_LIST ? (server: McpServer) => registerTools(server, undefined, undefined, {}) : registrar;
+  const register = local && env.MCP_FRESH_TOOL_LIST ? (server: McpServer) => registerTools(server, undefined, undefined, () => ({})) : registrar;
   if (!(local && (env.MCP_FRESH_TOOL_LIST || env.MCP_LIBRARY_TOOL_LIST)) && (!mode || mode === "guided")) {
     const prepared = await preparedListReply(request, allowed, () => preparedToolList(env.ASSETS, registrar, mode));
     if (prepared) return prepared;

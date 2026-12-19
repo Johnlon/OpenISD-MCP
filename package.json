@@ -5,7 +5,7 @@
   "type": "module",
   "description": "OpenISD driver search and loudspeaker enclosure calculations over MCP.",
   "scripts": {
-    "build:catalogue": "python3 scripts/build_catalogue.py",
+    "build:catalogue": "python3 scripts/build_catalogue.py && python3 scripts/slim_zod.py",
     "test": "npm run build:catalogue && node --test test/*.test.mjs",
     "pretest:agent:smoke": "npm run build:catalogue",
     "test:agent:smoke": "node scripts/smoke-subwoofer-agent.mjs",
