@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
+import type { z } from "zod";
 import { catalogueInfo, driverSearchGuidance, normalizedDriverTravel, searchDrivers, searchInput } from "./catalogue";
 import { readDeviceRecords, registerDeviceTools, toolError, type Assets } from "./devices";
 import { registerEngineeringTools } from "./engineering";
@@ -56,6 +57,52 @@ function definedTools(assets: Assets, mode: Mode) {
   return definitions;
 }
 
+/** Protocol revisions whose tool list is the plain `{ tools }` this file prepares; any other goes to the library. */
+const preparedListRevisions = new Set(["2025-03-26", "2025-06-18", "2025-11-25"]);
+const preparedLists = new WeakMap<Assets, Map<Mode, string>>();
+
+/** The whole tool list as reply text. It is the same for every request, so it is made once: the registrar
+ *  runs against a recorder in place of a server, and each tool states the input schema the library would list. */
+function preparedToolList(assets: Assets, registrar: (server: McpServer) => RegisterTool, mode: Mode) {
+  let byMode = preparedLists.get(assets);
+  if (!byMode) preparedLists.set(assets, byMode = new Map());
+  let text = byMode.get(mode);
+  if (text === undefined) {
+    const tools: object[] = [];
+    const recorder = { registerTool(name: string, config: { description: string; inputSchema: z.ZodType; annotations: object }) {
+      const listed = config.inputSchema["~standard"] as unknown as { jsonSchema: { input(options: { target: string }): object } };
+      tools.push({ name, description: config.description,
+        inputSchema: { type: "object", ...listed.jsonSchema.input({ target: "draft-2020-12" }) }, annotations: config.annotations });
+    } };
+    const register = registrar(recorder as unknown as McpServer);
+    for (const define of definedTools(assets, mode)) define(register);
+    byMode.set(mode, text = JSON.stringify({ tools }));
+  }
+  return text;
+}
+
+/** The reply to a plain tool-list request, or `null` when the library must answer: any doubt about the
+ *  request (another method, a cursor, an origin or revision this does not recognise) leaves it to the library. */
+async function preparedListReply(request: Request, allowed: readonly string[], list: () => string) {
+  if (request.method !== "POST" || !(request.headers.get("Accept") ?? "").includes("application/json")) return null;
+  const revision = request.headers.get("MCP-Protocol-Version");
+  if (revision !== null && !preparedListRevisions.has(revision)) return null;
+  if (!allowed.includes(new URL(request.url).hostname)) return null;
+  const origin = request.headers.get("Origin");
+  if (origin !== null && !(URL.canParse(origin) && allowed.includes(new URL(origin).hostname))) return null;
+  let message: { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: Record<string, unknown> };
+  try {
+    message = await request.clone().json();
+  } catch {
+    return null;
+  }
+  const { id, params } = message;
+  if (message.jsonrpc !== "2.0" || message.method !== "tools/list" || (typeof id !== "string" && typeof id !== "number")) return null;
+  if (params !== undefined && (params === null || typeof params !== "object" || Object.keys(params).length > 0)) return null;
+  return new Response(`{"jsonrpc":"2.0","id":${JSON.stringify(id)},"result":${list()}}`,
+    { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+}
+
 /** One server per request: a server holds one connection, so requests cannot share one. */
 function createServer(assets: Assets, registrar: (server: McpServer) => RegisterTool, mode: Mode) {
   const guided = !mode || mode === "guided";
@@ -89,6 +136,8 @@ export interface Env {
   MCP_SUBWOOFER_BENCHMARK_MODE?: "baseline" | "calculators" | "guided";
   /** Local runs only: work the tool list out afresh, as the release script and its test do. */
   MCP_FRESH_TOOL_LIST?: string;
+  /** Local runs only: let the library answer the tool list, for the test that compares the two. */
+  MCP_LIBRARY_TOOL_LIST?: string;
 }
 
 function wantsHelp(request: Request) {
@@ -113,6 +162,10 @@ export async function handleProtocol<Bindings extends Env>(
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(request.url).hostname);
   const mode = local ? env.MCP_SUBWOOFER_BENCHMARK_MODE : undefined;
   const register = local && env.MCP_FRESH_TOOL_LIST ? (server: McpServer) => registerTools(server, undefined, undefined, {}) : registrar;
+  if (!(local && (env.MCP_FRESH_TOOL_LIST || env.MCP_LIBRARY_TOOL_LIST)) && (!mode || mode === "guided")) {
+    const prepared = await preparedListReply(request, allowed, () => preparedToolList(env.ASSETS, registrar, mode));
+    if (prepared) return prepared;
+  }
   const handleMcp = createMcpHandler(() => createServer(env.ASSETS, register, mode), {
     ...mcpOptions,
     allowedHostnames: allowed,

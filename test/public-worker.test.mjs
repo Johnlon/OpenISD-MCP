@@ -522,3 +522,26 @@ test("the prebuilt tool schemas are what a fresh tool list states", async () => 
   assert.equal(served.length, Object.keys(fresh).length);
   for (const tool of served) assert.deepEqual(tool.inputSchema, fresh[tool.name], tool.name);
 });
+
+test("the prepared tool list is the library's tool list, and doubtful requests still go to the library", async () => {
+  const { listTools } = await import("../scripts/build_tool_schemas.mjs");
+  const prepared = await listTools();
+  assert.deepEqual(prepared, await listTools({ MCP_LIBRARY_TOOL_LIST: "1" }));
+  assert.equal(JSON.stringify(prepared), JSON.stringify(await listTools({ MCP_LIBRARY_TOOL_LIST: "1" })));
+  await withWorker(async (worker) => {
+    const post = (headers, body) => worker.fetch("http://127.0.0.1/", { method: "POST",
+      headers: { accept: "application/json, text/event-stream", "content-type": "application/json", ...headers },
+      body: JSON.stringify(body) });
+    const list = { jsonrpc: "2.0", id: "a-1", method: "tools/list", params: {} };
+    const plain = await post({ "mcp-protocol-version": "2025-11-25" }, list);
+    assert.equal(plain.headers.get("content-type"), "application/json");
+    const reply = await plain.json();
+    assert.equal(reply.id, "a-1");
+    assert.equal(reply.result.tools.length, prepared.length);
+    assert.equal((await post({ origin: "https://elsewhere.example" }, list)).status, 403);
+    assert.equal((await post({ "mcp-protocol-version": "1999-01-01" }, list)).status, 400);
+    const other = await post({}, { jsonrpc: "2.0", id: 2, method: "ping" });
+    assert.notEqual(other.headers.get("content-type"), null);
+    assert.equal(other.status, 200);
+  });
+});

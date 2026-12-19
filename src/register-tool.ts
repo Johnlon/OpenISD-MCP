@@ -1,6 +1,6 @@
 import type { CallToolResult, McpServer, StandardSchemaWithJSON, ToolAnnotations, ToolCallback } from "@modelcontextprotocol/server";
 import type { z } from "zod";
-import listedSchemas from "./tool-schemas.generated.json";
+import listedSchemas from "./tool-schemas.generated.json" with { type: "json" };
 
 /** Each tool's input schema as the tool list states it, made at release by scripts/build_tool_schemas.mjs.
  *  The list is the same for every request, so it is not worked out again for each one. */
