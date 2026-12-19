@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { engine } from "./physics";
 
 const positive = z.number().positive();
 const order = z.number().int().min(1).max(24);
@@ -43,5 +44,8 @@ export const filterSchema = z.discriminatedUnion("type", [
     ctx.addIssue({ code: "custom", path: ["Q"], message: "Supply Q for a custom second-order section (sos)." });
     return z.NEVER;
   }
-  return { ...settings, family: selectedFamily, fc: cutoff, Q: Q ?? Math.SQRT1_2 };
+  // An unstated Q is the one a new filter of this type starts with in the app.
+  const preset = engine.filters.default(settings.type);
+  if (preset.type !== "lowpass" && preset.type !== "highpass") throw new Error(`No pass-filter preset for ${settings.type}.`);
+  return { ...settings, family: selectedFamily, fc: cutoff, Q: Q ?? preset.Q };
 });
