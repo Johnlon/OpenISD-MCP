@@ -13,7 +13,8 @@ export const prebuiltSchemas = (): ListedSchemas => parsedSchemas ??= JSON.parse
 /** `schema` as the server registers it: it checks input exactly as before, and states its listed form from
  *  `listed` when that holds one. */
 function withListedForm<Input extends z.ZodType>(schema: Input, listed: () => object | undefined): Input {
-  const standard = schema["~standard"];
+  const standard = schema?.["~standard"];
+  if (!standard) return schema;
   const converted = (standard as unknown as { jsonSchema: { input(options: object): object } }).jsonSchema;
   return new Proxy(schema, {
     get(target, key, receiver) {
