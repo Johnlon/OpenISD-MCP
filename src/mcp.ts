@@ -87,6 +87,8 @@ export interface Env {
   ASSETS: Assets;
   MCP_PREVIEW_HOST?: string;
   MCP_SUBWOOFER_BENCHMARK_MODE?: "baseline" | "calculators" | "guided";
+  /** Local runs only: work the tool list out afresh, as the release script and its test do. */
+  MCP_FRESH_TOOL_LIST?: string;
 }
 
 function wantsHelp(request: Request) {
@@ -108,9 +110,10 @@ export async function handleProtocol<Bindings extends Env>(
   onerror?: (error: unknown) => void,
 ) {
   const allowed = env.MCP_PREVIEW_HOST ? [...hosts, env.MCP_PREVIEW_HOST] : hosts;
-  const mode = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(request.url).hostname)
-    ? env.MCP_SUBWOOFER_BENCHMARK_MODE : undefined;
-  const handleMcp = createMcpHandler(() => createServer(env.ASSETS, registrar, mode), {
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(request.url).hostname);
+  const mode = local ? env.MCP_SUBWOOFER_BENCHMARK_MODE : undefined;
+  const register = local && env.MCP_FRESH_TOOL_LIST ? (server: McpServer) => registerTools(server, undefined, undefined, {}) : registrar;
+  const handleMcp = createMcpHandler(() => createServer(env.ASSETS, register, mode), {
     ...mcpOptions,
     allowedHostnames: allowed,
     allowedOriginHostnames: allowed,

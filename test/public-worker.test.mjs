@@ -512,3 +512,13 @@ test("design_envelope warns when a supplied Xmax has an unknown convention, show
     }
   });
 });
+
+test("the prebuilt tool schemas are what a fresh tool list states", async () => {
+  const { freshSchemas, listTools } = await import("../scripts/build_tool_schemas.mjs");
+  const fresh = await freshSchemas();
+  const stored = JSON.parse(await (await import("node:fs/promises")).readFile("src/tool-schemas.generated.json", "utf8"));
+  assert.deepEqual(stored, fresh, "Run: node scripts/build_tool_schemas.mjs");
+  const served = await listTools();
+  assert.equal(served.length, Object.keys(fresh).length);
+  for (const tool of served) assert.deepEqual(tool.inputSchema, fresh[tool.name], tool.name);
+});
