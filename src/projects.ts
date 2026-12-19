@@ -118,6 +118,11 @@ function applySettings(project: OpenISDProject, input: Design) {
   if (input.name) project.name.set(input.name);
   if (input.wiring) project.driverWiring.set(input.wiring);
   if (input.coilWiring && project.coilWiring.canChoose) project.coilWiring.choose(input.coilWiring);
+  // The rest read nothing calculated, so the project is solved once for all of them.
+  project.bulkUpdate(() => applyPlainSettings(project, input));
+}
+
+function applyPlainSettings(project: OpenISDProject, input: Design) {
   if (input.loading) project.loading.set(input.loading);
   if (input.circuit) project.circuitModel.set(input.circuit);
   if (input.filters) project.filters.set(input.filters);
@@ -146,9 +151,11 @@ export async function buildProject(assets: Assets, input: Design): Promise<OpenI
       const project = layout.build();
       applySettings(project, input);
       const sealed = project.box.sealed;
-      applyLosses(sealed.losses, box.losses);
-      setNumber(box.Qtc, sealed.q_tc);
-      setNumber(box.resonance_hz, sealed.resonance_hz);
+      project.bulkUpdate(() => {
+        applyLosses(sealed.losses, box.losses);
+        setNumber(box.Qtc, sealed.q_tc);
+        setNumber(box.resonance_hz, sealed.resonance_hz);
+      });
       return project;
     }
     case "vented": {
@@ -157,13 +164,17 @@ export async function buildProject(assets: Assets, input: Design): Promise<OpenI
       const project = layout.build();
       applySettings(project, input);
       const vented = project.box.vented;
-      applyLosses(vented.losses, box.losses);
-      applyPort(vented.vent, box.port);
+      project.bulkUpdate(() => {
+        applyLosses(vented.losses, box.losses);
+        applyPort(vented.vent, box.port);
+      });
       if (box.alignment) {
         const designed = project.driver.ventedDesign(box.alignment, project.driveLoad, vented.losses.Ql.value);
         if (!designed) return ["The project driver could not supply the parameters for this alignment."];
-        vented.volume_m3.set(designed.Vb);
-        vented.tuning_goal_hz.set(designed.Fb);
+        project.bulkUpdate(() => {
+          vented.volume_m3.set(designed.Vb);
+          vented.tuning_goal_hz.set(designed.Fb);
+        });
       } else {
         setNumber(box.tuning_hz, vented.tuning_goal_hz);
       }
@@ -206,9 +217,11 @@ export async function buildProject(assets: Assets, input: Design): Promise<OpenI
         .radiator(radiator).volume_m3(box.volume_m3).count(box.count).build();
       applySettings(project, input);
       const passive = project.box.passiveRadiator;
-      applyLosses(passive.losses, box.losses);
-      setNumber(box.tuning_hz, passive.tuning_goal_hz);
-      setNumber(box.addedMass_kg, passive.addedMass_kg);
+      project.bulkUpdate(() => {
+        applyLosses(passive.losses, box.losses);
+        setNumber(box.tuning_hz, passive.tuning_goal_hz);
+        setNumber(box.addedMass_kg, passive.addedMass_kg);
+      });
       return project;
     }
   }
