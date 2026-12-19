@@ -3,6 +3,8 @@
   "name": "openisd-mcp",
   "main": "src/public-worker.ts",
   "compatibility_date": "2026-12-10",
+  // Keeping function names wraps every function as it is created, which more than doubled CPU per call.
+  "keep_names": false,
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./public",
