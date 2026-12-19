@@ -1,6 +1,8 @@
 import { engine } from "./physics";
 import { z } from "zod";
-import records from "../public/catalogue.json";
+// The build attaches this file as text (see the Text rule in the wrangler config), so starting the
+// server does not parse 2,855 driver rows. It is parsed on the first search and kept.
+import cataloguePayload from "../public/catalogue.json";
 import manifest from "../public/catalogue-manifest.json";
 
 export const driverSearchGuidance = "For a subwoofer shortlist that asks for high excursion or displacement, use sortBy: oneWayVd_m3 or oneWayXmax_m in the first call. Apply filters for stated requirements such as Fs, Vas and Qts. Add a hard excursion or displacement threshold only if the user supplies one. Sorting keeps matches whose excursion convention is unknown and places them after known values. Quote their raw catalogue values as unverified and never assume an unknown convention is one-way. Leave nominalSize_cm unset unless the user specifies a nominal size restriction. Cabinet width, height, depth and volume are not nominal driver-size limits. Use actual frame and mounting dimensions for cabinet fit. For a catalogue-only shortlist, return the matching records without simulating an enclosure. Omit limit to return 10 results, or request at most 25 per page.";
@@ -67,21 +69,32 @@ function inRange(value: number | null | undefined, { min, max }: { min?: number;
   return typeof value === "number" && (min === undefined || value >= min) && (max === undefined || value <= max);
 }
 
-const catalogue = records.map((record) => ({
+type CatalogueRecords = typeof cataloguePayload;
+const catalogueText = cataloguePayload as unknown as string;
+
+/** Runs `make` on first use and keeps the answer. */
+function once<T>(make: () => T) {
+  let made: { value: T } | undefined;
+  return () => (made ??= { value: make() }).value;
+}
+
+export const catalogueRecords = once(() => JSON.parse(catalogueText) as CatalogueRecords);
+
+const searchable = once(() => catalogueRecords().map((record) => ({
   record,
   travel: normalizedDriverTravel(record),
   terms: normalize([record.name, record.manufacturer, record.model].join(" ")),
   manufacturer: normalize(record.manufacturer),
   types: [record.canonical, ...(record.chips ?? [])].map(normalize),
-}));
+})));
 
 const rankedCatalogue = {
-  oneWayVd_m3: rankBy("oneWayVd_m3"),
-  oneWayXmax_m: rankBy("oneWayXmax_m"),
+  oneWayVd_m3: once(() => rankBy("oneWayVd_m3")),
+  oneWayXmax_m: once(() => rankBy("oneWayXmax_m")),
 };
 
 function rankBy(field: keyof ReturnType<typeof normalizedDriverTravel>) {
-  return [...catalogue].sort((a, b) => {
+  return [...searchable()].sort((a, b) => {
     const left = a.travel[field] ?? -Infinity;
     const right = b.travel[field] ?? -Infinity;
     return left === right ? 0 : right - left;
@@ -97,25 +110,29 @@ export function oneWayTravel(value: number | null, area: number | null | undefin
   return { oneWayXmax_m: value, oneWayVd_m3: value !== null && typeof area === "number" ? engine.pr.displacement(area, value) : null };
 }
 
-export function normalizedDriverTravel(record: (typeof records)[number]) {
+export function normalizedDriverTravel(record: CatalogueRecords[number]) {
   return oneWayTravel(oneWay(record.specs.Xmax_m?.value, record.specs.Xmax_convention?.value), record.specs.Sd_m2?.value);
 }
 
-export const catalogueInfo = { driverCount: records.length, catalogueSha256: manifest.catalogueSha256 };
+export const catalogueInfo = { driverCount: manifest.driverCount, catalogueSha256: manifest.catalogueSha256 };
 export const passiveRadiators = manifest.passiveRadiators;
 export const passiveRadiatorFinderSpecs = manifest.passiveRadiatorFinderSpecs;
-export const catalogueRecords = records;
-export const catalogueEntry = (id: string) => records.find((record) => record.uuid === id);
+export const catalogueEntry = (id: string) => catalogueRecords().find((record) => record.uuid === id);
+
+/** Whether `id` is a catalogue driver, read from the text without parsing it: every row starts with its uuid. */
+export function isCatalogueDriver(id: string) {
+  return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id) && catalogueText.includes(`{"uuid":"${id}","path"`);
+}
 
 export function searchDrivers(input: z.output<typeof searchInput>) {
   const query = input.query ? normalize(input.query).split(/\s+/) : [];
   const manufacturer = normalize(input.manufacturer ?? null);
   const type = normalize(input.type ?? null);
   const filters = numberFields.flatMap((field) => input[field] ? [[field, input[field]]] as const : []);
-  const drivers: typeof records = [];
+  const drivers: CatalogueRecords[number][] = [];
   let total = 0;
 
-  for (const entry of input.sortBy ? rankedCatalogue[input.sortBy] : catalogue) {
+  for (const entry of input.sortBy ? rankedCatalogue[input.sortBy]() : searchable()) {
     const { record, travel } = entry;
     if (manufacturer && manufacturer !== entry.manufacturer) continue;
     if (type && !entry.types.includes(type)) continue;

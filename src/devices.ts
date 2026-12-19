@@ -5,7 +5,7 @@ import {
   type NumericDriverSpecFieldName, type Readable,
 } from "@openisd/design";
 import { z } from "zod";
-import { catalogueEntry, oneWay, oneWayTravel, passiveRadiatorFinderSpecs, passiveRadiators } from "./catalogue";
+import { catalogueEntry, isCatalogueDriver, oneWay, oneWayTravel, passiveRadiatorFinderSpecs, passiveRadiators } from "./catalogue";
 import { defaultAir, engine, result } from "./physics";
 
 export interface Assets {
@@ -54,7 +54,7 @@ export async function readDeviceRecords(assets: Assets, deviceIds: readonly stri
 
 export async function readDriver(assets: Assets, input: z.output<typeof driverInput>) {
   if (input.owdr !== undefined) return OpenISDDriver.fromOwdrText(input.owdr, engine);
-  if (!input.catalogueId || !catalogueEntry(input.catalogueId)) return ["Driver ID is absent from the catalogue."];
+  if (!input.catalogueId || !isCatalogueDriver(input.catalogueId)) return ["Driver ID is absent from the catalogue."];
   const record = await deviceRecord(assets, input.catalogueId);
   return record ? OpenISDDriver.fromConformingRecord(record, engine) : ["Driver specifications are unavailable."];
 }
