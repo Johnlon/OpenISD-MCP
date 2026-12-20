@@ -8,7 +8,8 @@ import { winisdTextToBytes } from "@openisd/design/winisd";
 import { z } from "zod";
 import { driverInput, nativeText, readDriver, readRadiator, toolError, type Assets } from "./devices";
 import { filterSchema } from "./filters";
-import { engine, result } from "./physics";
+import { engine, result, RESONANCE_WITH_LOSSES, RESONANCE_WITH_NO_LOSSES } from "./physics";
+import { LOSSLESS_Q } from "@openisd/design/fields";
 import { openInAppLink } from "./share-link";
 
 const positive = z.number().positive();
@@ -477,6 +478,8 @@ export function solvedEnclosure(project: OpenISDProject, given?: { Ql?: number; 
   const type = box.boxType.value;
   const sealed = type === "sealed" ? box.sealed : type === "bandpass4" ? box.bandpass4.chambers.rear : null;
   const radiator = type === "box-passive-radiator" ? box.passiveRadiator : null;
+  const volume = box.sealed.volume_m3.value;
+  const noLosses = { Ql: LOSSLESS_Q, Qa: LOSSLESS_Q };
   return {
     type,
     volume_m3: solvedField(box.volumeOf(type)),
@@ -484,6 +487,15 @@ export function solvedEnclosure(project: OpenISDProject, given?: { Ql?: number; 
     sealed: sealed === null ? null : {
       Fsc_hz: solvedField(sealed.resonance_hz),
       Qtc: solvedField(sealed.q_tc),
+      // WinISD reports a bandpass rear chamber with no losses already, so only a sealed box has a second figure.
+      ...(type === "sealed" && volume !== null ? {
+        meaning: RESONANCE_WITH_LOSSES,
+        withNoLosses: {
+          Fsc_hz: project.driver.sealedFsc(volume, project.driveLoad, noLosses),
+          Qtc: project.driver.sealedQtc(volume, project.driveLoad, noLosses),
+          meaning: RESONANCE_WITH_NO_LOSSES,
+        },
+      } : {}),
       losses: {
         Ql: { value: sealed.losses.Ql.value, source: lossSource(given, "Ql") },
         Qa: { value: sealed.losses.Qa.value, source: lossSource(given, "Qa") },

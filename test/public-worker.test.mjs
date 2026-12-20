@@ -545,3 +545,32 @@ test("the prepared tool list is the library's tool list, and doubtful requests s
     assert.equal(other.status, 200);
   });
 });
+
+test("sealed results give both resonance figures, each with what it means", async () => {
+  await withWorker(async (worker) => {
+    const call = async (name, input) => (await rpc(worker, "tools/call", { name, arguments: input })).structuredContent;
+    const driver = { Fs_hz: 40, Vas_m3: 0.00764554857984, Qts: 0.39, Vb_m3: 0.005 };
+    const plain = await call("sealed_box_resonance", driver);
+    assert.equal(plain.resonance.withLosses.Fsc_hz, plain.Fsc_hz);
+    assert.equal(plain.resonance.withLosses.Qtc, plain.Qtc);
+    assert.deepEqual(plain.resonance.withLosses.losses, { Ql: 10, Qa: 100 });
+    assert.ok(Math.abs(plain.resonance.withNoLosses.Fsc_hz - 63.61269956187051) < 1e-9);
+    assert.ok(Math.abs(plain.resonance.withNoLosses.Qtc - 0.39 * Math.sqrt(1 + 0.00764554857984 / 0.005)) < 1e-12);
+    assert.match(plain.resonance.withLosses.meaning, /Linkwitz/);
+    assert.match(plain.resonance.withNoLosses.meaning, /no leak/);
+    const lossless = await call("sealed_box_resonance", { ...driver, lossless: true });
+    assert.equal(lossless.Fsc_hz, lossless.resonance.withNoLosses.Fsc_hz);
+    assert.equal(lossless.resonance.withLosses.Fsc_hz, plain.Fsc_hz);
+
+    const design = { driver: { catalogueId: "f23215ac-6e42-4e60-9787-13cf5163acdb" }, box: { type: "sealed", volume_m3: 0.005 } };
+    const envelope = await call("design_envelope", { design, volumeBasis: "net", operatingBand: { low_hz: 30, high_hz: 200 } });
+    const sealed = envelope.enclosure.sealed;
+    const direct = await call("sealed_box_resonance", { Fs_hz: 40, Vas_m3: 0.00764554857984, Qts: 0.39, Vb_m3: 0.005, Qes: 0.45, Qms: 2.94, Re_ohm: 6.6 });
+    assert.ok(Math.abs(sealed.withNoLosses.Fsc_hz - direct.resonance.withNoLosses.Fsc_hz) < 0.05);
+    assert.ok(sealed.withNoLosses.Fsc_hz < sealed.Fsc_hz.value);
+    assert.match(sealed.meaning, /Linkwitz/);
+    assert.match(sealed.withNoLosses.meaning, /no leak/);
+    const vented = await call("design_envelope", { design: { ...design, box: { type: "vented", volume_m3: 0.012, tuning_hz: 45, port: { shape: "round", diameter_m: 0.04, count: 1 } } }, volumeBasis: "net", operatingBand: { low_hz: 30, high_hz: 200 } });
+    assert.equal(vented.enclosure.sealed, null);
+  });
+});

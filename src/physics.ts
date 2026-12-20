@@ -111,9 +111,13 @@ function designAir(input: Port) {
   return new FixedAir({ c: input.speedOfSound_m_per_s, rho: input.airDensity_kg_per_m3 });
 }
 
+/** What each of the two sealed-box resonance figures is, stated beside it in every sealed result. */
+export const RESONANCE_WITH_LOSSES = "Frequency and Q of the box's natural response with these losses, as WinISD and the OpenISD app show them. An equaliser such as a Linkwitz Transform has to match this response. The frequency rises as the leak figure Ql falls, and Ql is an assumption until the built box is measured.";
+export const RESONANCE_WITH_NO_LOSSES = "The textbook figures Fs·√(1+Vas/Vb) and Qts·√(1+Vas/Vb): a box with no leak and no absorption. A box that leaks less than the Ql used lies between the two figures.";
+
 export function registerPhysicsTools(registerTool: RegisterTool, guided = false) {
   registerTool("sealed_box_resonance", {
-    description: "Calculate sealed-box system resonance Fsc and total Qtc for a stated net box volume. Uses the same lossy model and default losses as design_envelope. Qts must already include any series resistance. " + DEFAULTS_TEXT,
+    description: "Calculate sealed-box system resonance Fsc and total Qtc for a stated net box volume. The result gives both figures, with the box losses and with none, and says what each means. Uses the same lossy model and default losses as design_envelope. Qts must already include any series resistance. " + DEFAULTS_TEXT,
     inputSchema: z.strictObject({ ...driver, ...sourceLoading, Vb_m3: positive, losses, lossless }),
     annotations: readOnly,
   }, ({ Fs_hz, Vas_m3, Qts: enteredQts, Vb_m3, losses, lossless, ...source }) => {
@@ -132,8 +136,15 @@ export function registerPhysicsTools(registerTool: RegisterTool, guided = false)
     if (typeof driven.declared.sourceResistance === "string") {
       hints.push("Don't forget the amplifier's output resistance: it was not applied, because Qes, Qms and Re_ohm were not given. design_envelope applies it (default 0.1 Ω); pass them to get the same Qtc here.");
     }
+    const withLosses = engine.sealed.resonance(params);
+    const withNoLosses = engine.sealed.losslessResonance(params);
     return result({
-      Fsc_hz: Fsc, Qtc, model: lossless ? "lossless" : "lossy", ...(hints.length ? { hints } : {}),
+      Fsc_hz: Fsc, Qtc, model: lossless ? "lossless" : "lossy",
+      resonance: {
+        withLosses: { Fsc_hz: withLosses.Fsc, Qtc: withLosses.Qtc, losses: { Ql: applied.Ql, Qa: applied.Qa }, meaning: RESONANCE_WITH_LOSSES },
+        withNoLosses: { Fsc_hz: withNoLosses.Fsc, Qtc: withNoLosses.Qtc, meaning: RESONANCE_WITH_NO_LOSSES },
+      },
+      ...(hints.length ? { hints } : {}),
       used: { Fs_hz, Vas_m3, Qts: driven.declared, Vb_m3, losses: lossless ? "none: lossless formula" : applied.declared },
     });
   });
