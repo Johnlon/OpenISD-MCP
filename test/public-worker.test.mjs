@@ -62,6 +62,21 @@ test("the standalone Worker serves browser help and MCP tools", async () => {
   });
 });
 
+test("WinISD export is available to clients that consume text tool content", async () => {
+  await withWorker(async (worker) => {
+    const { content, structuredContent } = await rpc(worker, "tools/call", {
+      name: "export_driver_wdr",
+      arguments: { catalogueId: "f23215ac-6e42-4e60-9787-13cf5163acdb" },
+    });
+    assert.deepEqual(content.map(({ type }) => type), ["text"]);
+    assert.deepEqual(JSON.parse(content[0].text), structuredContent);
+    assert.match(structuredContent.filename, /E150HE-44.*\.wdr$/);
+    const wdr = Buffer.from(structuredContent.dataBase64, "base64").toString("latin1");
+    assert.match(wdr, /^\[Driver\]/mi);
+    assert.match(wdr, /^Fs=40(?:\.0+)?\r?$/mi);
+  });
+});
+
 test("benchmark configurations isolate the new tools and guidance", async () => {
   await withWorker(async (worker) => {
     const { tools } = await rpc(worker, "tools/list", {});

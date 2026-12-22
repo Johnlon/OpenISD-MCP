@@ -313,15 +313,9 @@ export function registerProjectTools(registerTool: RegisterTool, assets: Assets)
     let binary = "";
     for (const byte of bytes) binary += String.fromCharCode(byte);
     const dataBase64 = btoa(binary);
-    const mimeType = "application/octet-stream";
-    const output = result({ filename, mimeType, dataBase64, issues: errors });
-    return {
-      ...output,
-      content: [...output.content, {
-        type: "resource" as const,
-        resource: { uri: `urn:openisd:wdr:${encodeURIComponent(filename)}`, mimeType, blob: dataBase64 },
-      }],
-    };
+    // The text and structured response both preserve the file bytes for clients
+    // that do not support embedded binary resources in tool results.
+    return result({ filename, mimeType: "application/octet-stream", dataBase64, issues: errors });
   });
 
   const sweepTool = {
